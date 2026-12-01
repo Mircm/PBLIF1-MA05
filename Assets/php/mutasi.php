@@ -191,7 +191,7 @@ function h($value)
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mutasi Stok | Stok &amp; Belanja Rumah Tangga</title>
+    <title>Mutasi Stok | Stok & Belanja Rumah Tangga</title>
     <link rel="stylesheet" href="../css/styles.css?v=<?= filemtime(__DIR__ . '/../css/styles.css') ?>">
     <link rel="icon" type="image/svg+xml" href="../icons/stok-belanja.svg">
 </head>
@@ -201,7 +201,7 @@ function h($value)
             <div class="brand-logo">
                 <img src="../icons/stok-belanja.svg" alt="Logo Stok & Belanja">
             </div>
-            <div class="brand-title">Stok &amp; Belanja<br>Rumah Tangga</div>
+            <div class="brand-title">Stok & Belanja<br>Rumah Tangga</div>
         </div>
 
         <ul class="nav-menu">
@@ -231,7 +231,7 @@ function h($value)
         <main class="content">
             <div class="page-header">
                 <h1>Mutasi Stok</h1>
-                <div class="breadcrumb">Beranda &gt; <span>Mutasi Stok</span></div>
+                <div class="breadcrumb">Beranda & <span>Mutasi Stok</span></div>
             </div>
 
             <?php if ($error !== ''): ?>

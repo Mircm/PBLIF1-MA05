@@ -33,7 +33,7 @@ $ringkasan = [
             <div class="brand-logo">
                 <img src="../icons/stok-belanja.svg" alt="Logo Stok & Belanja">
             </div>
-            <div class="brand-title">Stok &amp; Belanja<br>Rumah Tangga</div>
+            <div class="brand-title">Stok & Belanja<br>Rumah Tangga</div>
         </div>
 
         <ul class="nav-menu">
@@ -73,7 +73,7 @@ $ringkasan = [
         <main class="content">
             <div class="page-header">
                 <h1>Dashboard</h1>
-                <div class="breadcrumb">Beranda &gt; <span>Dashboard</span></div>
+                <div class="breadcrumb">Beranda & <span>Dashboard</span></div>
             </div>
 
             <!-- 3 Stat Cards -->
