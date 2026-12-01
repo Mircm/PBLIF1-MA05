@@ -1,105 +1,190 @@
 <?php
-$namaPengguna = "demo123!";
-
-$ringkasan = [
-    'jumlah_barang'     => 0,
-    'barang_stok_rendah'=> 0,
-    'mutasi_hari_ini'   => 0,
-];
 session_start();
 
-//belum masuk database
-if (!isset($_SESSION['kategori'])) {
-    $_SESSION['kategori'] = [
-        ['id' => 1, 'nama' => 'Bahan Pokok'],
-        ['id' => 2, 'nama' => 'Perlengkapan Mandi'],
-        ['id' => 3, 'nama' => 'Perlengkapan Utama'],
-        ['id' => 4, 'nama' => 'Minuman'],
-    ];
-}
-if (!isset($_SESSION['barang'])) {
-    $_SESSION['barang'] = [];
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php');
+    exit;
 }
 
-$pesan = '';
-$tipePesan = '';
+require __DIR__ . '/db.php';
 
-// Tambah kategori
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'tambah') {
-    $nama = trim($_POST['nama_kategori'] ?? '');
+$namaPengguna = $_SESSION['current_user'];
+$csrfToken = $_SESSION['csrf_token'] ?? bin2hex(random_bytes(32));
+$_SESSION['csrf_token'] = $csrfToken;
+$pesan = $_SESSION['flash_message'] ?? '';
+$tipePesan = $_SESSION['flash_type'] ?? 'success';
+unset($_SESSION['flash_message'], $_SESSION['flash_type']);
 
-    if ($nama === '') {
-        $pesan = 'Nama kategori wajib diisi.';
-        $tipePesan = 'error';
-    } else {
-        $sudahAda = false;
-        foreach ($_SESSION['kategori'] as $kat) {
-            if (mb_strtolower($kat['nama']) === mb_strtolower($nama)) {
-                $sudahAda = true;
-                break;
-            }
+$form = [
+    'barang' => '',
+    'jenis' => 'Masuk',
+    'jumlah' => '',
+    'tanggal' => date('Y-m-d'),
+    'keterangan' => '',
+];
+$riwayatMutasi = [];
+$editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
+$editMode = $editId !== null && $editId !== false && $editId > 0;
+$formAction = $editMode ? 'update' : 'create';
+$formId = $editMode ? $editId : null;
+$formOpen = $editMode;
+$error = '';
+
+try {
+    $pdo = getDatabaseConnection();
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $token = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
+        if (!is_string($token) || !hash_equals($csrfToken, $token)) {
+            http_response_code(400);
+            throw new RuntimeException('Permintaan tidak valid. Muat ulang halaman lalu coba lagi.');
         }
 
-        if ($sudahAda) {
-            $pesan = 'Kategori tersebut sudah ada.';
+        $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+        $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
+
+        if ($action === 'delete') {
+            if ($id === false || $id === null || $id < 1) {
+                throw new RuntimeException('Data mutasi yang akan dihapus tidak valid.');
+            }
+
+            $statement = $pdo->prepare('DELETE FROM mutasi_stok WHERE id = :id');
+            $statement->execute(['id' => $id]);
+            if ($statement->rowCount() === 0) {
+                throw new RuntimeException('Data mutasi tidak ditemukan atau sudah dihapus.');
+            }
+
+            $_SESSION['flash_message'] = 'Riwayat mutasi berhasil dihapus.';
+            $_SESSION['flash_type'] = 'success';
+            header('Location: mutasi.php');
+            exit;
+        }
+
+        if ($action !== 'create' && $action !== 'update') {
+            throw new RuntimeException('Aksi mutasi tidak dikenal.');
+        }
+
+        $formAction = $action;
+        $formId = $action === 'update' && $id !== false && $id !== null && $id > 0 ? $id : null;
+        $formOpen = true;
+        $form['barang'] = is_string($_POST['barang'] ?? null) ? trim($_POST['barang']) : '';
+        $form['jenis'] = is_string($_POST['jenis'] ?? null) ? $_POST['jenis'] : '';
+        $form['jumlah'] = is_string($_POST['jumlah'] ?? null) ? trim($_POST['jumlah']) : '';
+        $form['tanggal'] = is_string($_POST['tanggal'] ?? null) ? $_POST['tanggal'] : '';
+        $form['keterangan'] = is_string($_POST['keterangan'] ?? null) ? trim($_POST['keterangan']) : '';
+
+        $parsedDate = DateTime::createFromFormat('!Y-m-d', $form['tanggal']);
+        $tanggalValid = $parsedDate !== false && $parsedDate->format('Y-m-d') === $form['tanggal'];
+        $jumlahValid = filter_var($form['jumlah'], FILTER_VALIDATE_INT) !== false
+            && (int)$form['jumlah'] > 0;
+
+        if (
+            $form['barang'] === ''
+            || !in_array($form['jenis'], ['Masuk', 'Keluar'], true)
+            || !$jumlahValid
+            || !$tanggalValid
+        ) {
+            throw new RuntimeException('Isi barang, jenis, jumlah lebih dari 0, dan tanggal dengan benar.');
+        }
+
+        if ($action === 'create') {
+            $statement = $pdo->prepare(
+                'INSERT INTO mutasi_stok (barang, jenis, jumlah, tanggal, keterangan)
+                 VALUES (:barang, :jenis, :jumlah, :tanggal, :keterangan)'
+            );
+            $statement->execute([
+                'barang' => $form['barang'],
+                'jenis' => $form['jenis'],
+                'jumlah' => (int)$form['jumlah'],
+                'tanggal' => $form['tanggal'],
+                'keterangan' => $form['keterangan'],
+            ]);
+            $_SESSION['flash_message'] = 'Mutasi stok berhasil dicatat.';
+        } else {
+            if ($id === false || $id === null || $id < 1) {
+                throw new RuntimeException('Data mutasi yang akan diubah tidak valid.');
+            }
+
+            $statement = $pdo->prepare(
+                'UPDATE mutasi_stok
+                 SET barang = :barang, jenis = :jenis, jumlah = :jumlah,
+                     tanggal = :tanggal, keterangan = :keterangan
+                 WHERE id = :id'
+            );
+            $statement->execute([
+                'barang' => $form['barang'],
+                'jenis' => $form['jenis'],
+                'jumlah' => (int)$form['jumlah'],
+                'tanggal' => $form['tanggal'],
+                'keterangan' => $form['keterangan'],
+                'id' => $id,
+            ]);
+            $_SESSION['flash_message'] = 'Mutasi stok berhasil diperbarui.';
+        }
+
+        $_SESSION['flash_type'] = 'success';
+        header('Location: mutasi.php');
+        exit;
+    }
+
+    if ($editMode) {
+        $statement = $pdo->prepare(
+            'SELECT id, barang, jenis, jumlah, tanggal, keterangan
+             FROM mutasi_stok WHERE id = :id'
+        );
+        $statement->execute(['id' => $editId]);
+        $dataEdit = $statement->fetch();
+        if (!$dataEdit) {
+            $editMode = false;
+            $formOpen = false;
+            $pesan = 'Data mutasi yang dipilih tidak ditemukan.';
             $tipePesan = 'error';
         } else {
-            $nextId = empty($_SESSION['kategori'])
-                ? 1
-                : max(array_column($_SESSION['kategori'], 'id')) + 1;
-
-            $_SESSION['kategori'][] = [
-                'id' => $nextId,
-                'nama' => $nama
+            $form = [
+                'barang' => $dataEdit['barang'],
+                'jenis' => $dataEdit['jenis'],
+                'jumlah' => (string)$dataEdit['jumlah'],
+                'tanggal' => $dataEdit['tanggal'],
+                'keterangan' => $dataEdit['keterangan'],
             ];
-            $pesan = 'Kategori "' . htmlspecialchars($nama) . '" berhasil ditambahkan.';
-            $tipePesan = 'success';
-        }
-    }
-}
-
-// Hapus kategori
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'hapus') {
-    $idHapus = (int)($_POST['id'] ?? 0);
-
-    $dipakaiBarang = false;
-    foreach ($_SESSION['barang'] as $brg) {
-        if ((int)$brg['kategori_id'] === $idHapus) {
-            $dipakaiBarang = true;
-            break;
         }
     }
 
-    if ($dipakaiBarang) {
-        $pesan = 'Kategori tidak bisa dihapus karena masih dipakai barang.';
-        $tipePesan = 'error';
-    } else {
-        $_SESSION['kategori'] = array_values(array_filter(
-            $_SESSION['kategori'],
-            fn($kat) => (int)$kat['id'] !== $idHapus
-        ));
-        $pesan = 'Kategori berhasil dihapus.';
-        $tipePesan = 'success';
-    }
-}
-
-// Hitung jumlah barang per kategori
-$jumlahPerKategori = [];
-foreach ($_SESSION['barang'] as $brg) {
-    $kId = (int)$brg['kategori_id'];
-    $jumlahPerKategori[$kId] = ($jumlahPerKategori[$kId] ?? 0) + 1;
-}
-
-// Filter pencarian
-$cari = trim($_GET['cari'] ?? '');
-$daftarKategori = $_SESSION['kategori'];
-if ($cari !== '') {
-    $daftarKategori = array_filter(
-        $daftarKategori,
-        fn($kat) => mb_stripos($kat['nama'], $cari) !== false
+    $statement = $pdo->query(
+        'SELECT id, barang, jenis, jumlah, tanggal, keterangan
+         FROM mutasi_stok ORDER BY tanggal DESC, id DESC'
     );
+    $riwayatMutasi = $statement->fetchAll();
+} catch (PDOException $exception) {
+    $error = 'Tidak dapat mengakses database mutasi. Pastikan MySQL Laragon aktif, database pblif1-ma05 tersedia, dan tabel mutasi_stok sudah dibuat.';
+    error_log($exception->getMessage());
+    $riwayatMutasi = [];
+} catch (RuntimeException $exception) {
+    $pesan = $exception->getMessage();
+    $tipePesan = 'error';
+    $postAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    $formOpen = $formOpen || (
+        $_SERVER['REQUEST_METHOD'] === 'POST'
+        && in_array($postAction, ['create', 'update'], true)
+    );
+    if (isset($pdo)) {
+        try {
+            $statement = $pdo->query(
+                'SELECT id, barang, jenis, jumlah, tanggal, keterangan
+                 FROM mutasi_stok ORDER BY tanggal DESC, id DESC'
+            );
+            $riwayatMutasi = $statement->fetchAll();
+        } catch (PDOException $databaseException) {
+            $error = 'Tidak dapat memuat riwayat mutasi dari database.';
+            error_log($databaseException->getMessage());
+        }
+    }
 }
 
+function h($value)
+{
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
