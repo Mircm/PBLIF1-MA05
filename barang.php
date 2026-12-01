@@ -15,16 +15,39 @@ $pesan = $_SESSION['flash_message'] ?? '';
 $tipePesan = $_SESSION['flash_type'] ?? 'success';
 unset($_SESSION['flash_message'], $_SESSION['flash_type']);
 
-$allowedStatus = ['Aman', 'Menipis', 'Habis'];
-
 $form = [
     'nama_barang' => '',
-    'kategori' => '',
+    'id_kategori' => '',
     'satuan' => '',
+    'stok' => '0',
+    'stok_minimum' => '0',
     'lokasi' => '',
-    'status' => 'Aman',
 ];
+$kategoriOptions = [];
 $dataBarang = [];
+$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$activePage = 'barang';
+$headerSearchAction = 'barang.php';
+$headerSearchQuery = $searchQuery;
+$filterParams = [];
+$filterSql = '';
+if ($searchQuery !== '') {
+    $filterSql = ' WHERE b.nama_barang LIKE :nama_barang
+                   OR k.nama_kategori LIKE :nama_kategori
+                   OR b.lokasi LIKE :lokasi';
+    $searchPattern = '%' . $searchQuery . '%';
+    $filterParams = [
+        'nama_barang' => $searchPattern,
+        'nama_kategori' => $searchPattern,
+        'lokasi' => $searchPattern,
+    ];
+}
+$historySql = 'SELECT b.id_barang, b.id_kategori, b.nama_barang, k.nama_kategori,
+                      b.satuan, b.stok, b.stok_minimum, b.lokasi
+               FROM barang b
+               INNER JOIN kategori k ON k.id_kategori = b.id_kategori'
+    . $filterSql
+    . ' ORDER BY b.id_barang DESC';
 $editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
 $editMode = $editId !== null && $editId !== false && $editId > 0;
 $formAction = $editMode ? 'update' : 'create';
@@ -34,6 +57,9 @@ $error = '';
 
 try {
     $pdo = getDatabaseConnection();
+    $kategoriOptions = $pdo->query(
+        'SELECT id_kategori, nama_kategori FROM kategori ORDER BY nama_kategori'
+    )->fetchAll();
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $token = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
@@ -43,15 +69,21 @@ try {
         }
 
         $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
-        $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
+        $id = filter_input(INPUT_POST, 'id_barang', FILTER_VALIDATE_INT);
 
         if ($action === 'delete') {
             if ($id === false || $id === null || $id < 1) {
                 throw new RuntimeException('Data barang yang akan dihapus tidak valid.');
             }
 
-            $statement = $pdo->prepare('DELETE FROM barang WHERE id = :id');
-            $statement->execute(['id' => $id]);
+            $statement = $pdo->prepare('SELECT COUNT(*) FROM mutasi_stok WHERE id_barang = :id_barang');
+            $statement->execute(['id_barang' => $id]);
+            if ((int)$statement->fetchColumn() > 0) {
+                throw new RuntimeException('Barang memiliki riwayat mutasi dan tidak dapat dihapus.');
+            }
+
+            $statement = $pdo->prepare('DELETE FROM barang WHERE id_barang = :id_barang');
+            $statement->execute(['id_barang' => $id]);
             if ($statement->rowCount() === 0) {
                 throw new RuntimeException('Data barang tidak ditemukan atau sudah dihapus.');
             }
@@ -70,32 +102,53 @@ try {
         $formId = ($action === 'update' && $id !== false && $id !== null && $id > 0) ? $id : null;
         $formOpen = true;
         $form['nama_barang'] = is_string($_POST['nama_barang'] ?? null) ? trim($_POST['nama_barang']) : '';
-        $form['kategori'] = is_string($_POST['kategori'] ?? null) ? trim($_POST['kategori']) : '';
+        $form['id_kategori'] = is_string($_POST['id_kategori'] ?? null) ? $_POST['id_kategori'] : '';
         $form['satuan'] = is_string($_POST['satuan'] ?? null) ? trim($_POST['satuan']) : '';
+        $form['stok'] = is_string($_POST['stok'] ?? null) ? trim($_POST['stok']) : '';
+        $form['stok_minimum'] = is_string($_POST['stok_minimum'] ?? null) ? trim($_POST['stok_minimum']) : '';
         $form['lokasi'] = is_string($_POST['lokasi'] ?? null) ? trim($_POST['lokasi']) : '';
-        $form['status'] = is_string($_POST['status'] ?? null) ? trim($_POST['status']) : 'Aman';
+        $idKategori = filter_var($form['id_kategori'], FILTER_VALIDATE_INT);
+        $stok = filter_var($form['stok'], FILTER_VALIDATE_INT);
+        $stokMinimum = filter_var($form['stok_minimum'], FILTER_VALIDATE_INT);
 
         if (
             $form['nama_barang'] === ''
-            || $form['kategori'] === ''
+            || preg_match('/^.{1,100}$/us', $form['nama_barang']) !== 1
+            || $idKategori === false
+            || $idKategori === null
+            || $idKategori < 1
             || $form['satuan'] === ''
+            || preg_match('/^.{1,20}$/us', $form['satuan']) !== 1
             || $form['lokasi'] === ''
-            || !in_array($form['status'], $allowedStatus, true)
+            || preg_match('/^.{1,100}$/us', $form['lokasi']) !== 1
+            || $stok === false
+            || $stok === null
+            || $stok < 0
+            || $stokMinimum === false
+            || $stokMinimum === null
+            || $stokMinimum < 0
         ) {
-            throw new RuntimeException('Lengkapi nama barang, kategori, satuan, lokasi, dan status dengan benar.');
+            throw new RuntimeException('Lengkapi nama, kategori, satuan, stok, stok minimum, dan lokasi dengan benar. Periksa juga batas panjang setiap kolom.');
+        }
+
+        $statement = $pdo->prepare('SELECT id_kategori FROM kategori WHERE id_kategori = :id_kategori');
+        $statement->execute(['id_kategori' => $idKategori]);
+        if (!$statement->fetchColumn()) {
+            throw new RuntimeException('Kategori yang dipilih tidak ditemukan. Muat ulang halaman lalu pilih kategori yang tersedia.');
         }
 
         if ($action === 'create') {
             $statement = $pdo->prepare(
-                'INSERT INTO barang (nama_barang, kategori, satuan, lokasi, status)
-                 VALUES (:nama_barang, :kategori, :satuan, :lokasi, :status)'
+                'INSERT INTO barang (id_kategori, nama_barang, satuan, stok, stok_minimum, lokasi)
+                 VALUES (:id_kategori, :nama_barang, :satuan, :stok, :stok_minimum, :lokasi)'
             );
             $statement->execute([
+                'id_kategori' => $idKategori,
                 'nama_barang' => $form['nama_barang'],
-                'kategori' => $form['kategori'],
                 'satuan' => $form['satuan'],
+                'stok' => $stok,
+                'stok_minimum' => $stokMinimum,
                 'lokasi' => $form['lokasi'],
-                'status' => $form['status'],
             ]);
             $_SESSION['flash_message'] = 'Data barang berhasil ditambahkan.';
         } else {
@@ -105,17 +158,19 @@ try {
 
             $statement = $pdo->prepare(
                 'UPDATE barang
-                 SET nama_barang = :nama_barang, kategori = :kategori, satuan = :satuan,
-                     lokasi = :lokasi, status = :status
-                 WHERE id = :id'
+                 SET id_kategori = :id_kategori, nama_barang = :nama_barang,
+                     satuan = :satuan, stok = :stok, stok_minimum = :stok_minimum,
+                     lokasi = :lokasi
+                 WHERE id_barang = :id_barang'
             );
             $statement->execute([
+                'id_kategori' => $idKategori,
                 'nama_barang' => $form['nama_barang'],
-                'kategori' => $form['kategori'],
                 'satuan' => $form['satuan'],
+                'stok' => $stok,
+                'stok_minimum' => $stokMinimum,
                 'lokasi' => $form['lokasi'],
-                'status' => $form['status'],
-                'id' => $id,
+                'id_barang' => $id,
             ]);
             $_SESSION['flash_message'] = 'Data barang berhasil diperbarui.';
         }
@@ -127,10 +182,10 @@ try {
 
     if ($editMode) {
         $statement = $pdo->prepare(
-            'SELECT id, nama_barang, kategori, satuan, lokasi, status
-             FROM barang WHERE id = :id'
+            'SELECT id_barang, id_kategori, nama_barang, satuan, stok, stok_minimum, lokasi
+             FROM barang WHERE id_barang = :id_barang'
         );
-        $statement->execute(['id' => $editId]);
+        $statement->execute(['id_barang' => $editId]);
         $dataEdit = $statement->fetch();
         if (!$dataEdit) {
             $editMode = false;
@@ -140,18 +195,17 @@ try {
         } else {
             $form = [
                 'nama_barang' => $dataEdit['nama_barang'],
-                'kategori' => $dataEdit['kategori'],
+                'id_kategori' => (string)$dataEdit['id_kategori'],
                 'satuan' => $dataEdit['satuan'],
+                'stok' => (string)$dataEdit['stok'],
+                'stok_minimum' => (string)$dataEdit['stok_minimum'],
                 'lokasi' => $dataEdit['lokasi'],
-                'status' => $dataEdit['status'],
             ];
         }
     }
 
-    $statement = $pdo->query(
-        'SELECT id, nama_barang, kategori, satuan, lokasi, status
-         FROM barang ORDER BY id DESC'
-    );
+    $statement = $pdo->prepare($historySql);
+    $statement->execute($filterParams);
     $dataBarang = $statement->fetchAll();
 } catch (PDOException $exception) {
     $error = 'Tidak dapat mengakses database barang. Pastikan MySQL Laragon aktif, database pblif1-ma05 tersedia, dan tabel barang sudah dibuat.';
@@ -167,10 +221,8 @@ try {
     );
     if (isset($pdo)) {
         try {
-            $statement = $pdo->query(
-                'SELECT id, nama_barang, kategori, satuan, lokasi, status
-                 FROM barang ORDER BY id DESC'
-            );
+            $statement = $pdo->prepare($historySql);
+            $statement->execute($filterParams);
             $dataBarang = $statement->fetchAll();
         } catch (PDOException $databaseException) {
             $error = 'Tidak dapat memuat data barang dari database.';
@@ -190,41 +242,11 @@ function h($value)
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Data Barang | Stok & Belanja Rumah Tangga</title>
-    <link rel="stylesheet" href="../css/styles.css?v=<?= filemtime(__DIR__ . '/../css/styles.css') ?>">
-    <link rel="icon" type="image/svg+xml" href="../icons/stok-belanja.svg">
+    <link rel="stylesheet" href="Assets/css/styles.css?v=<?= filemtime(__DIR__ . '/Assets/css/styles.css') ?>">
+    <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
 </head>
 <body>
-    <aside class="sidebar">
-        <div class="brand">
-            <div class="brand-logo">
-                <img src="../icons/stok-belanja.svg" alt="Logo Stok & Belanja">
-            </div>
-            <div class="brand-title">Stok & Belanja<br>Rumah Tangga</div>
-        </div>
-
-        <ul class="nav-menu">
-            <li class="nav-item"><a href="dashboard.php" class="nav-link"><img src="../icons/dashboard.svg" alt=""><span>Dashboard</span></a></li>
-            <li class="nav-item"><a href="kategori.php" class="nav-link"><img src="../icons/kategori.svg" alt=""><span>Kategori</span></a></li>
-            <li class="nav-item"><a href="barang.php" class="nav-link active"><img src="../icons/barang.svg" alt=""><span>Barang</span></a></li>
-            <li class="nav-item"><a href="mutasi.php" class="nav-link"><img src="../icons/mutasi-stok.svg" alt=""><span>Mutasi Stok</span></a></li>
-            <li class="nav-item"><a href="belanja.php" class="nav-link"><img src="../icons/daftar-belanja.svg" alt=""><span>Daftar Belanja</span></a></li>
-            <li class="nav-item"><a href="laporan.php" class="nav-link"><img src="../icons/laporan.svg" alt=""><span>Laporan</span></a></li>
-        </ul>
-
-        <div class="nav-logout">
-            <a href="logout.php" class="nav-link"><img src="../icons/logout.svg" alt=""><span>Logout</span></a>
-        </div>
-    </aside>
-
-    <div class="main-wrapper">
-        <header class="topbar">
-            <form class="search-box" method="GET" action="barang.php">
-                <input type="text" name="q" placeholder="Cari barang, kategori, atau lokasi...">
-            </form>
-            <div class="user-profile">
-                <span><?= h($namaPengguna) ?> &#9662;</span>
-            </div>
-        </header>
+    <?php require __DIR__ . '/includes/app-header.php'; ?>
 
         <main class="content">
             <div class="page-header">
@@ -232,6 +254,9 @@ function h($value)
                 <div class="breadcrumb">Beranda & <span>Data Barang</span></div>
             </div>
 
+            <?php if ($error === '' && count($kategoriOptions) === 0): ?>
+                <p class="form-message success" role="status">Tambahkan <a href="kategori.PHP">kategori</a> terlebih dahulu sebelum membuat barang.</p>
+            <?php endif; ?>
             <?php if ($error !== ''): ?>
                 <p class="form-message error" role="alert"><?= h($error) ?></p>
             <?php endif; ?>
@@ -247,28 +272,32 @@ function h($value)
                 <form class="mutation-form" method="post" action="barang.php">
                     <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                     <input type="hidden" name="action" value="<?= h($formAction) ?>">
-                    <input type="hidden" name="id" value="<?= $formId ? (int)$formId : '' ?>">
+                    <input type="hidden" name="id_barang" value="<?= $formId ? (int)$formId : '' ?>">
 
                     <label class="content-field">Nama Barang *
-                        <input type="text" name="nama_barang" maxlength="150" value="<?= h($form['nama_barang']) ?>" placeholder="Contoh: Beras Pandan Wangi" required>
+                        <input type="text" name="nama_barang" maxlength="100" value="<?= h($form['nama_barang']) ?>" placeholder="Contoh: Beras Pandan Wangi" required>
                     </label>
                     <label class="content-field">Kategori Barang *
-                        <input type="text" name="kategori" maxlength="100" value="<?= h($form['kategori']) ?>" placeholder="Contoh: Bahan Pokok" required>
-                    </label>
-                    <label class="content-field">Satuan *
-                        <input type="text" name="satuan" maxlength="50" value="<?= h($form['satuan']) ?>" placeholder="Contoh: kg, pcs, liter" required>
-                    </label>
-                    <label class="content-field">Lokasi *
-                        <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']) ?>" placeholder="Contoh: Rak Dapur" required>
-                    </label>
-                    <label class="content-field">Status *
-                        <select name="status" required>
-                            <?php foreach ($allowedStatus as $statusOption): ?>
-                                <option value="<?= h($statusOption) ?>" <?= $form['status'] === $statusOption ? 'selected' : '' ?>>
-                                    <?= h($statusOption) ?>
+                        <select name="id_kategori" required>
+                            <option value="">Pilih kategori</option>
+                            <?php foreach ($kategoriOptions as $kategoriOption): ?>
+                                <option value="<?= (int)$kategoriOption['id_kategori'] ?>" <?= (string)$kategoriOption['id_kategori'] === $form['id_kategori'] ? 'selected' : '' ?>>
+                                    <?= h($kategoriOption['nama_kategori']) ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
+                    </label>
+                    <label class="content-field">Satuan *
+                        <input type="text" name="satuan" maxlength="20" value="<?= h($form['satuan']) ?>" placeholder="Contoh: kg, pcs" required>
+                    </label>
+                    <label class="content-field">Stok *
+                        <input type="number" name="stok" min="0" value="<?= h($form['stok']) ?>" required>
+                    </label>
+                    <label class="content-field">Stok Minimum *
+                        <input type="number" name="stok_minimum" min="0" value="<?= h($form['stok_minimum']) ?>" required>
+                    </label>
+                    <label class="content-field">Lokasi *
+                        <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']) ?>" placeholder="Contoh: Rak Dapur" required>
                     </label>
                     <div class="mutation-actions">
                         <button class="mutation-save-button" type="submit"><?= $formAction === 'update' ? 'Simpan Perubahan' : 'Simpan Data Barang' ?></button>
@@ -286,7 +315,7 @@ function h($value)
                 <form method="post" action="barang.php" class="dialog-actions">
                     <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                     <input type="hidden" name="action" value="delete">
-                    <input type="hidden" name="id" id="delete-barang-id" value="">
+                    <input type="hidden" name="id_barang" id="delete-barang-id" value="">
                     <button class="delete-confirm-button" type="submit">Ya, Hapus</button>
                     <button class="secondary-button" type="button" data-close-delete>Batal</button>
                 </form>
@@ -305,8 +334,9 @@ function h($value)
                                 <th scope="col">NAMA BARANG</th>
                                 <th scope="col">KATEGORI</th>
                                 <th scope="col">SATUAN</th>
+                                <th scope="col">STOK</th>
+                                <th scope="col">STOK MINIMUM</th>
                                 <th scope="col">LOKASI</th>
-                                <th scope="col">STATUS</th>
                                 <th scope="col">AKSI</th>
                             </tr>
                         </thead>
@@ -315,30 +345,35 @@ function h($value)
                                 <tr>
                                     <td><?= $index + 1 ?></td>
                                     <td><?= h($barang['nama_barang']) ?></td>
-                                    <td><?= h($barang['kategori']) ?></td>
+                                    <td><?= h($barang['nama_kategori']) ?></td>
                                     <td><?= h($barang['satuan']) ?></td>
+                                    <td><?= (int)$barang['stok'] ?></td>
+                                    <td><?= (int)$barang['stok_minimum'] ?></td>
                                     <td><?= h($barang['lokasi']) ?></td>
-                                    <td><?= h($barang['status']) ?></td>
                                     <td>
                                         <div class="history-actions">
                                             <button class="table-button" type="button"
                                                 data-edit-barang
-                                                data-id="<?= (int)$barang['id'] ?>"
+                                                data-id="<?= (int)$barang['id_barang'] ?>"
+                                                data-id-kategori="<?= (int)$barang['id_kategori'] ?>"
                                                 data-nama-barang="<?= h($barang['nama_barang']) ?>"
-                                                data-kategori="<?= h($barang['kategori']) ?>"
                                                 data-satuan="<?= h($barang['satuan']) ?>"
+                                                data-stok="<?= (int)$barang['stok'] ?>"
+                                                data-stok-minimum="<?= (int)$barang['stok_minimum'] ?>"
                                                 data-lokasi="<?= h($barang['lokasi']) ?>"
-                                                data-status="<?= h($barang['status']) ?>">Edit</button>
+                                                >Edit</button>
                                             <button class="table-button" type="button"
                                                 data-delete-barang
-                                                data-id="<?= (int)$barang['id'] ?>"
+                                                data-id="<?= (int)$barang['id_barang'] ?>"
                                                 data-nama-barang="<?= h($barang['nama_barang']) ?>">Hapus</button>
                                         </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
                             <?php if (!$error && count($dataBarang) === 0): ?>
-                                <tr><td class="empty-history" colspan="7">Belum ada data barang.</td></tr>
+                                <tr><td class="empty-history" colspan="8">
+                                    <?= $searchQuery !== '' ? 'Tidak ada barang yang sesuai dengan pencarian.' : 'Belum ada data barang.' ?>
+                                </td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>
@@ -355,12 +390,13 @@ function h($value)
             const fields = barangForm.elements;
             barangForm.reset();
             fields.namedItem('action').value = mode;
-            fields.namedItem('id').value = data ? data.id : '';
+            fields.namedItem('id_barang').value = data ? data.id : '';
             fields.namedItem('nama_barang').value = data ? data.namaBarang : '';
-            fields.namedItem('kategori').value = data ? data.kategori : '';
+            fields.namedItem('id_kategori').value = data ? data.idKategori : '';
             fields.namedItem('satuan').value = data ? data.satuan : '';
+            fields.namedItem('stok').value = data ? data.stok : '0';
+            fields.namedItem('stok_minimum').value = data ? data.stokMinimum : '0';
             fields.namedItem('lokasi').value = data ? data.lokasi : '';
-            fields.namedItem('status').value = data ? data.status : 'Aman';
             document.getElementById('barang-dialog-title').textContent =
                 mode === 'update' ? 'Edit Data Barang' : 'Tambah Data Barang';
             barangForm.querySelector('[type="submit"]').textContent =
@@ -376,11 +412,12 @@ function h($value)
             button.addEventListener('click', function () {
                 openBarangDialog('update', {
                     id: button.dataset.id,
+                    idKategori: button.dataset.idKategori,
                     namaBarang: button.dataset.namaBarang,
-                    kategori: button.dataset.kategori,
                     satuan: button.dataset.satuan,
+                    stok: button.dataset.stok,
+                    stokMinimum: button.dataset.stokMinimum,
                     lokasi: button.dataset.lokasi,
-                    status: button.dataset.status
                 });
             });
         });

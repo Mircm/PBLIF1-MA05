@@ -16,13 +16,74 @@ $tipePesan = $_SESSION['flash_type'] ?? 'success';
 unset($_SESSION['flash_message'], $_SESSION['flash_type']);
 
 $form = [
-    'barang' => '',
+    'id_barang' => '',
     'jenis' => 'Masuk',
     'jumlah' => '',
     'tanggal' => date('Y-m-d'),
     'keterangan' => '',
 ];
+$barangOptions = [];
 $riwayatMutasi = [];
+$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$activePage = 'mutasi';
+$headerSearchAction = 'mutasi.php';
+$filterJenis = is_string($_GET['jenis'] ?? null) ? $_GET['jenis'] : '';
+$tanggalMulai = is_string($_GET['tanggal_mulai'] ?? null) ? $_GET['tanggal_mulai'] : '';
+$tanggalSelesai = is_string($_GET['tanggal_selesai'] ?? null) ? $_GET['tanggal_selesai'] : '';
+$headerSearchQuery = $searchQuery;
+$headerSearchParams = [
+    'jenis' => $filterJenis,
+    'tanggal_mulai' => $tanggalMulai,
+    'tanggal_selesai' => $tanggalSelesai,
+];
+$filterError = '';
+$isValidDate = static function (string $date): bool {
+    $parsedDate = DateTime::createFromFormat('!Y-m-d', $date);
+    return $parsedDate !== false && $parsedDate->format('Y-m-d') === $date;
+};
+
+if ($filterJenis !== '' && !in_array($filterJenis, ['Masuk', 'Keluar'], true)) {
+    $filterError = 'Filter jenis mutasi tidak valid.';
+    $filterJenis = '';
+}
+foreach (['tanggalMulai', 'tanggalSelesai'] as $dateFilter) {
+    if ($$dateFilter !== '' && !$isValidDate($$dateFilter)) {
+        $filterError = 'Format tanggal filter tidak valid.';
+        $$dateFilter = '';
+    }
+}
+if ($tanggalMulai !== '' && $tanggalSelesai !== '' && $tanggalMulai > $tanggalSelesai) {
+    $filterError = 'Tanggal mulai tidak boleh melewati tanggal selesai.';
+    $tanggalMulai = '';
+    $tanggalSelesai = '';
+}
+
+$filterClauses = [];
+$filterParams = [];
+if ($searchQuery !== '') {
+    $filterClauses[] = '(b.nama_barang LIKE :search_barang OR m.keterangan LIKE :search_keterangan)';
+    $filterParams['search_barang'] = '%' . $searchQuery . '%';
+    $filterParams['search_keterangan'] = '%' . $searchQuery . '%';
+}
+if ($filterJenis !== '') {
+    $filterClauses[] = 'm.jenis = :jenis';
+    $filterParams['jenis'] = $filterJenis;
+}
+if ($tanggalMulai !== '') {
+    $filterClauses[] = 'm.tanggal >= :tanggal_mulai';
+    $filterParams['tanggal_mulai'] = $tanggalMulai;
+}
+if ($tanggalSelesai !== '') {
+    $filterClauses[] = 'm.tanggal <= :tanggal_selesai';
+    $filterParams['tanggal_selesai'] = $tanggalSelesai;
+}
+$filterSql = $filterClauses === [] ? '' : ' WHERE ' . implode(' AND ', $filterClauses);
+$historySql = 'SELECT m.id_mutasi, m.id_barang, b.nama_barang, m.jenis, m.jumlah, m.tanggal, m.keterangan
+               FROM mutasi_stok m
+               INNER JOIN barang b ON b.id_barang = m.id_barang'
+    . $filterSql
+    . ' ORDER BY m.tanggal DESC, m.id_mutasi DESC';
+
 $editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
 $editMode = $editId !== null && $editId !== false && $editId > 0;
 $formAction = $editMode ? 'update' : 'create';
@@ -32,6 +93,12 @@ $error = '';
 
 try {
     $pdo = getDatabaseConnection();
+    $barangOptions = $pdo->query(
+        'SELECT b.id_barang, b.nama_barang, k.nama_kategori
+         FROM barang b
+         INNER JOIN kategori k ON k.id_kategori = b.id_kategori
+         ORDER BY b.nama_barang, k.nama_kategori'
+    )->fetchAll();
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $token = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
@@ -41,15 +108,15 @@ try {
         }
 
         $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
-        $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
+        $id = filter_input(INPUT_POST, 'id_mutasi', FILTER_VALIDATE_INT);
 
         if ($action === 'delete') {
             if ($id === false || $id === null || $id < 1) {
                 throw new RuntimeException('Data mutasi yang akan dihapus tidak valid.');
             }
 
-            $statement = $pdo->prepare('DELETE FROM mutasi_stok WHERE id = :id');
-            $statement->execute(['id' => $id]);
+            $statement = $pdo->prepare('DELETE FROM mutasi_stok WHERE id_mutasi = :id_mutasi');
+            $statement->execute(['id_mutasi' => $id]);
             if ($statement->rowCount() === 0) {
                 throw new RuntimeException('Data mutasi tidak ditemukan atau sudah dihapus.');
             }
@@ -67,33 +134,43 @@ try {
         $formAction = $action;
         $formId = $action === 'update' && $id !== false && $id !== null && $id > 0 ? $id : null;
         $formOpen = true;
-        $form['barang'] = is_string($_POST['barang'] ?? null) ? trim($_POST['barang']) : '';
+        $form['id_barang'] = is_string($_POST['id_barang'] ?? null) ? $_POST['id_barang'] : '';
         $form['jenis'] = is_string($_POST['jenis'] ?? null) ? $_POST['jenis'] : '';
         $form['jumlah'] = is_string($_POST['jumlah'] ?? null) ? trim($_POST['jumlah']) : '';
         $form['tanggal'] = is_string($_POST['tanggal'] ?? null) ? $_POST['tanggal'] : '';
         $form['keterangan'] = is_string($_POST['keterangan'] ?? null) ? trim($_POST['keterangan']) : '';
 
-        $parsedDate = DateTime::createFromFormat('!Y-m-d', $form['tanggal']);
-        $tanggalValid = $parsedDate !== false && $parsedDate->format('Y-m-d') === $form['tanggal'];
-        $jumlahValid = filter_var($form['jumlah'], FILTER_VALIDATE_INT) !== false
-            && (int)$form['jumlah'] > 0;
+        $idBarang = filter_var($form['id_barang'], FILTER_VALIDATE_INT);
+        $tanggalValid = $isValidDate($form['tanggal']);
+        $jumlah = filter_var($form['jumlah'], FILTER_VALIDATE_INT);
+        $jumlahValid = $jumlah !== false && $jumlah > 0 && $jumlah <= 2147483647;
+        $keteranganValid = preg_match('/^.{0,150}$/us', $form['keterangan']) === 1;
 
         if (
-            $form['barang'] === ''
+            $idBarang === false
+            || $idBarang === null
+            || $idBarang < 1
             || !in_array($form['jenis'], ['Masuk', 'Keluar'], true)
             || !$jumlahValid
             || !$tanggalValid
+            || !$keteranganValid
         ) {
-            throw new RuntimeException('Isi barang, jenis, jumlah lebih dari 0, dan tanggal dengan benar.');
+            throw new RuntimeException('Pilih barang, isi jenis dan jumlah lebih dari 0, tanggal dengan benar, serta batasi keterangan hingga 150 karakter.');
+        }
+
+        $statement = $pdo->prepare('SELECT id_barang FROM barang WHERE id_barang = :id_barang');
+        $statement->execute(['id_barang' => $idBarang]);
+        if (!$statement->fetchColumn()) {
+            throw new RuntimeException('Barang yang dipilih tidak ditemukan. Muat ulang halaman lalu pilih barang yang tersedia.');
         }
 
         if ($action === 'create') {
             $statement = $pdo->prepare(
-                'INSERT INTO mutasi_stok (barang, jenis, jumlah, tanggal, keterangan)
-                 VALUES (:barang, :jenis, :jumlah, :tanggal, :keterangan)'
+                'INSERT INTO mutasi_stok (id_barang, jenis, jumlah, tanggal, keterangan)
+                 VALUES (:id_barang, :jenis, :jumlah, :tanggal, :keterangan)'
             );
             $statement->execute([
-                'barang' => $form['barang'],
+                'id_barang' => $idBarang,
                 'jenis' => $form['jenis'],
                 'jumlah' => (int)$form['jumlah'],
                 'tanggal' => $form['tanggal'],
@@ -107,17 +184,17 @@ try {
 
             $statement = $pdo->prepare(
                 'UPDATE mutasi_stok
-                 SET barang = :barang, jenis = :jenis, jumlah = :jumlah,
+                 SET id_barang = :id_barang, jenis = :jenis, jumlah = :jumlah,
                      tanggal = :tanggal, keterangan = :keterangan
-                 WHERE id = :id'
+                 WHERE id_mutasi = :id_mutasi'
             );
             $statement->execute([
-                'barang' => $form['barang'],
+                'id_barang' => $idBarang,
                 'jenis' => $form['jenis'],
                 'jumlah' => (int)$form['jumlah'],
                 'tanggal' => $form['tanggal'],
                 'keterangan' => $form['keterangan'],
-                'id' => $id,
+                'id_mutasi' => $id,
             ]);
             $_SESSION['flash_message'] = 'Mutasi stok berhasil diperbarui.';
         }
@@ -129,10 +206,10 @@ try {
 
     if ($editMode) {
         $statement = $pdo->prepare(
-            'SELECT id, barang, jenis, jumlah, tanggal, keterangan
-             FROM mutasi_stok WHERE id = :id'
+            'SELECT id_mutasi, id_barang, jenis, jumlah, tanggal, keterangan
+             FROM mutasi_stok WHERE id_mutasi = :id_mutasi'
         );
-        $statement->execute(['id' => $editId]);
+        $statement->execute(['id_mutasi' => $editId]);
         $dataEdit = $statement->fetch();
         if (!$dataEdit) {
             $editMode = false;
@@ -141,7 +218,7 @@ try {
             $tipePesan = 'error';
         } else {
             $form = [
-                'barang' => $dataEdit['barang'],
+                'id_barang' => (string)$dataEdit['id_barang'],
                 'jenis' => $dataEdit['jenis'],
                 'jumlah' => (string)$dataEdit['jumlah'],
                 'tanggal' => $dataEdit['tanggal'],
@@ -150,10 +227,8 @@ try {
         }
     }
 
-    $statement = $pdo->query(
-        'SELECT id, barang, jenis, jumlah, tanggal, keterangan
-         FROM mutasi_stok ORDER BY tanggal DESC, id DESC'
-    );
+    $statement = $pdo->prepare($historySql);
+    $statement->execute($filterParams);
     $riwayatMutasi = $statement->fetchAll();
 } catch (PDOException $exception) {
     $error = 'Tidak dapat mengakses database mutasi. Pastikan MySQL Laragon aktif, database pblif1-ma05 tersedia, dan tabel mutasi_stok sudah dibuat.';
@@ -169,10 +244,8 @@ try {
     );
     if (isset($pdo)) {
         try {
-            $statement = $pdo->query(
-                'SELECT id, barang, jenis, jumlah, tanggal, keterangan
-                 FROM mutasi_stok ORDER BY tanggal DESC, id DESC'
-            );
+            $statement = $pdo->prepare($historySql);
+            $statement->execute($filterParams);
             $riwayatMutasi = $statement->fetchAll();
         } catch (PDOException $databaseException) {
             $error = 'Tidak dapat memuat riwayat mutasi dari database.';
@@ -192,41 +265,11 @@ function h($value)
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mutasi Stok | Stok & Belanja Rumah Tangga</title>
-    <link rel="stylesheet" href="../css/styles.css?v=<?= filemtime(__DIR__ . '/../css/styles.css') ?>">
-    <link rel="icon" type="image/svg+xml" href="../icons/stok-belanja.svg">
+    <link rel="stylesheet" href="Assets/css/styles.css?v=<?= filemtime(__DIR__ . '/Assets/css/styles.css') ?>">
+    <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
 </head>
 <body>
-    <aside class="sidebar">
-        <div class="brand">
-            <div class="brand-logo">
-                <img src="../icons/stok-belanja.svg" alt="Logo Stok & Belanja">
-            </div>
-            <div class="brand-title">Stok & Belanja<br>Rumah Tangga</div>
-        </div>
-
-        <ul class="nav-menu">
-            <li class="nav-item"><a href="dashboard.php" class="nav-link"><img src="../icons/dashboard.svg" alt=""><span>Dashboard</span></a></li>
-            <li class="nav-item"><a href="kategori.php" class="nav-link"><img src="../icons/kategori.svg" alt=""><span>Kategori</span></a></li>
-            <li class="nav-item"><a href="barang.php" class="nav-link"><img src="../icons/barang.svg" alt=""><span>Barang</span></a></li>
-            <li class="nav-item"><a href="mutasi.php" class="nav-link active"><img src="../icons/mutasi-stok.svg" alt=""><span>Mutasi Stok</span></a></li>
-            <li class="nav-item"><a href="belanja.php" class="nav-link"><img src="../icons/daftar-belanja.svg" alt=""><span>Daftar Belanja</span></a></li>
-            <li class="nav-item"><a href="laporan.php" class="nav-link"><img src="../icons/laporan.svg" alt=""><span>Laporan</span></a></li>
-        </ul>
-
-        <div class="nav-logout">
-            <a href="logout.php" class="nav-link"><img src="../icons/logout.svg" alt=""><span>Logout</span></a>
-        </div>
-    </aside>
-
-    <div class="main-wrapper">
-        <header class="topbar">
-            <form class="search-box" method="GET" action="mutasi.php">
-                <input type="text" name="q" placeholder="Cari barang, kategori, atau lokasi...">
-            </form>
-            <div class="user-profile">
-                <span><?= h($namaPengguna) ?> &#9662;</span>
-            </div>
-        </header>
+    <?php require __DIR__ . '/includes/app-header.php'; ?>
 
         <main class="content">
             <div class="page-header">
@@ -236,6 +279,12 @@ function h($value)
 
             <?php if ($error !== ''): ?>
                 <p class="form-message error" role="alert"><?= h($error) ?></p>
+            <?php endif; ?>
+            <?php if ($filterError !== ''): ?>
+                <p class="form-message error" role="alert"><?= h($filterError) ?></p>
+            <?php endif; ?>
+            <?php if ($error === '' && count($barangOptions) === 0): ?>
+                <p class="form-message success" role="status">Tambahkan <a href="barang.php">barang</a> terlebih dahulu sebelum mencatat mutasi.</p>
             <?php endif; ?>
             <?php if ($pesan !== ''): ?>
                 <p class="form-message <?= h($tipePesan) ?>" role="status"><?= h($pesan) ?></p>
@@ -249,10 +298,17 @@ function h($value)
                 <form class="mutation-form" method="post" action="mutasi.php">
                     <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                     <input type="hidden" name="action" value="<?= h($formAction) ?>">
-                    <input type="hidden" name="id" value="<?= $formId ? (int)$formId : '' ?>">
+                    <input type="hidden" name="id_mutasi" value="<?= $formId ? (int)$formId : '' ?>">
 
                     <label class="content-field">Barang *
-                        <input type="text" name="barang" maxlength="150" value="<?= h($form['barang']) ?>" placeholder="Nama barang" required>
+                        <select name="id_barang" required>
+                            <option value="">Pilih barang</option>
+                            <?php foreach ($barangOptions as $barangOption): ?>
+                                <option value="<?= (int)$barangOption['id_barang'] ?>" <?= (string)$barangOption['id_barang'] === $form['id_barang'] ? 'selected' : '' ?>>
+                                    <?= h($barangOption['nama_barang']) ?> (<?= h($barangOption['nama_kategori']) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </label>
                     <fieldset class="content-field mutation-type-field">
                         <legend>Jenis *</legend>
@@ -262,13 +318,13 @@ function h($value)
                         </div>
                     </fieldset>
                     <label class="content-field">Jumlah *
-                        <input type="number" name="jumlah" min="1" value="<?= h($form['jumlah']) ?>" required>
+                        <input type="number" name="jumlah" min="1" max="2147483647" value="<?= h($form['jumlah']) ?>" required>
                     </label>
                     <label class="content-field">Tanggal *
                         <input type="date" name="tanggal" value="<?= h($form['tanggal']) ?>" required>
                     </label>
                     <label class="content-field mutation-description">Keterangan
-                        <input type="text" name="keterangan" maxlength="255" value="<?= h($form['keterangan']) ?>" placeholder="Contoh: Beli di pasar">
+                        <input type="text" name="keterangan" maxlength="150" value="<?= h($form['keterangan']) ?>" placeholder="Contoh: Beli di pasar">
                     </label>
                     <div class="mutation-actions">
                         <button class="mutation-save-button" type="submit"><?= $formAction === 'update' ? 'Simpan Perubahan' : 'Simpan Mutasi' ?></button>
@@ -286,7 +342,7 @@ function h($value)
                 <form method="post" action="mutasi.php" class="dialog-actions">
                     <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                     <input type="hidden" name="action" value="delete">
-                    <input type="hidden" name="id" id="delete-mutation-id" value="">
+                    <input type="hidden" name="id_mutasi" id="delete-mutation-id" value="">
                     <button class="delete-confirm-button" type="submit">Ya, Hapus</button>
                     <button class="secondary-button" type="button" data-close-delete>Batal</button>
                 </form>
@@ -294,9 +350,27 @@ function h($value)
 
             <section class="history-panel" aria-labelledby="history-title">
                 <div class="history-heading">
-                    <h2 id="history-title">Riwayat Mutasi</h2>
+                    <h2 id="history-title">Riwayat Stok</h2>
                     <button class="mutation-save-button" type="button" id="open-create-dialog">+ Tambah Catat Mutasi Stok</button>
                 </div>
+                <form class="mutation-filters" method="get" action="mutasi.php">
+                    <input type="hidden" name="q" value="<?= h($searchQuery) ?>">
+                    <label class="content-field">Jenis
+                        <select name="jenis">
+                            <option value="">Semua jenis</option>
+                            <option value="Masuk" <?= $filterJenis === 'Masuk' ? 'selected' : '' ?>>Masuk</option>
+                            <option value="Keluar" <?= $filterJenis === 'Keluar' ? 'selected' : '' ?>>Keluar</option>
+                        </select>
+                    </label>
+                    <label class="content-field">Dari tanggal
+                        <input type="date" name="tanggal_mulai" value="<?= h($tanggalMulai) ?>">
+                    </label>
+                    <label class="content-field">Sampai tanggal
+                        <input type="date" name="tanggal_selesai" value="<?= h($tanggalSelesai) ?>">
+                    </label>
+                    <button class="mutation-save-button" type="submit">Terapkan filter</button>
+                    <a class="secondary-button filter-reset" href="mutasi.php">Hapus filter</a>
+                </form>
                 <div class="table-wrap">
                     <table class="history-table">
                         <thead>
@@ -315,7 +389,7 @@ function h($value)
                                 <tr>
                                     <td><?= $index + 1 ?></td>
                                     <td><?= h(date('d-m-Y', strtotime($mutasi['tanggal']))) ?></td>
-                                    <td><?= h($mutasi['barang']) ?></td>
+                                    <td><?= h($mutasi['nama_barang']) ?></td>
                                     <td><?= h($mutasi['jenis']) ?></td>
                                     <td><?= (int)$mutasi['jumlah'] ?></td>
                                     <td><?= h($mutasi['keterangan']) ?></td>
@@ -323,22 +397,27 @@ function h($value)
                                         <div class="history-actions">
                                             <button class="table-button" type="button"
                                                 data-edit-mutation
-                                                data-id="<?= (int)$mutasi['id'] ?>"
-                                                data-barang="<?= h($mutasi['barang']) ?>"
+                                                data-id="<?= (int)$mutasi['id_mutasi'] ?>"
+                                                data-id-barang="<?= (int)$mutasi['id_barang'] ?>"
+                                                data-barang="<?= h($mutasi['nama_barang']) ?>"
                                                 data-jenis="<?= h($mutasi['jenis']) ?>"
                                                 data-jumlah="<?= (int)$mutasi['jumlah'] ?>"
                                                 data-tanggal="<?= h($mutasi['tanggal']) ?>"
                                                 data-keterangan="<?= h($mutasi['keterangan']) ?>">Edit</button>
                                             <button class="table-button" type="button"
                                                 data-delete-mutation
-                                                data-id="<?= (int)$mutasi['id'] ?>"
-                                                data-barang="<?= h($mutasi['barang']) ?>">Hapus</button>
+                                                data-id="<?= (int)$mutasi['id_mutasi'] ?>"
+                                                data-barang="<?= h($mutasi['nama_barang']) ?>">Hapus</button>
                                         </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
                             <?php if (!$error && count($riwayatMutasi) === 0): ?>
-                                <tr><td class="empty-history" colspan="7">Belum ada riwayat mutasi.</td></tr>
+                                <tr><td class="empty-history" colspan="7">
+                                    <?= $searchQuery !== '' || $filterJenis !== '' || $tanggalMulai !== '' || $tanggalSelesai !== ''
+                                        ? 'Tidak ada riwayat stok yang sesuai dengan pencarian atau filter.'
+                                        : 'Belum ada riwayat mutasi.' ?>
+                                </td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>
@@ -355,8 +434,8 @@ function h($value)
             const fields = mutationForm.elements;
             mutationForm.reset();
             fields.namedItem('action').value = mode;
-            fields.namedItem('id').value = data ? data.id : '';
-            fields.namedItem('barang').value = data ? data.barang : '';
+            fields.namedItem('id_mutasi').value = data ? data.id : '';
+            fields.namedItem('id_barang').value = data ? data.idBarang : '';
             fields.namedItem('jenis').value = data ? data.jenis : 'Masuk';
             fields.namedItem('jumlah').value = data ? data.jumlah : '';
             fields.namedItem('tanggal').value = data ? data.tanggal : '<?= h(date('Y-m-d')) ?>';
@@ -376,6 +455,7 @@ function h($value)
             button.addEventListener('click', function () {
                 openMutationDialog('update', {
                     id: button.dataset.id,
+                    idBarang: button.dataset.idBarang,
                     barang: button.dataset.barang,
                     jenis: button.dataset.jenis,
                     jumlah: button.dataset.jumlah,

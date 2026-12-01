@@ -9,6 +9,17 @@ body {
     background: #f4f6f7;
 }
 
+a[href],
+button,
+select {
+    cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+    cursor: not-allowed;
+}
+
 .auth-page {
     min-height: 100vh;
 }
@@ -365,6 +376,23 @@ body {
     color: #7a858b;
 }
 
+.mutation-search-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mutation-search-box button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 7px;
+    background: #087b91;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+}
+
 .user-profile {
     color: #34434a;
     font-size: 14px;
@@ -490,6 +518,40 @@ body {
     justify-content: space-between;
     gap: 16px;
     margin-bottom: 18px;
+}
+
+.mutation-filters {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.mutation-filters .content-field {
+    min-width: 150px;
+}
+
+.mutation-filters select,
+.mutation-filters input[type="date"],
+.content-field select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 11px;
+    border: 1px solid #ccd4d8;
+    border-radius: 7px;
+    background: white;
+    color: #202a31;
+    font: inherit;
+    font-weight: normal;
+}
+
+.filter-reset {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
 }
 
 .mutation-dialog {
@@ -839,6 +901,19 @@ body {
         width: 100%;
     }
 
+    .mutation-search-box button {
+        flex: 0 0 auto;
+    }
+
+    .mutation-filters {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .mutation-filters .content-field {
+        min-width: 0;
+    }
+
     .user-profile {
         display: none;
     }
@@ -861,5 +936,37 @@ body {
 
     .btn {
         flex: 1 1 180px;
+    }
+}
+
+@media print {
+    .sidebar,
+    .topbar,
+    .mutation-filters,
+    .history-heading button {
+        display: none !important;
+    }
+
+    .main-wrapper {
+        margin: 0;
+    }
+
+    .content {
+        padding: 0;
+    }
+
+    .page-header .breadcrumb {
+        display: none;
+    }
+
+    .history-panel {
+        break-inside: avoid;
+        margin-top: 12px;
+        padding: 0;
+        border: 0;
+    }
+
+    .table-wrap {
+        overflow: visible;
     }
 }

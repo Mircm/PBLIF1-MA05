@@ -50,14 +50,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Login | Stok & Belanja Kebutuhan Rumah Tangga</title>
-    <link rel="stylesheet" href="../css/styles.css">
+    <link rel="stylesheet" href="Assets/css/styles.css">
 </head>
 <body>
     <main class="auth-page login-page">
         <section class="auth-card">
             <header class="brand-header">
                 <span class="brand-icon">
-                    <img src="../icons/stok-belanja.svg" alt="">
+                    <img src="Assets/icons/stok-belanja.svg" alt="">
                 </span>
                 <div class="brand-text">
                     <h1>Stok & Belanja</h1>
