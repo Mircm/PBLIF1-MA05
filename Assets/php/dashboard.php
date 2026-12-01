@@ -1,6 +1,13 @@
 
 <?php
-$namaPengguna = "demo123!";
+session_start();
+
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php');
+    exit;
+}
+
+$namaPengguna = $_SESSION['current_user'];
 
 $ringkasan = [
     'jumlah_barang'     => 0,
@@ -26,7 +33,7 @@ $ringkasan = [
             <div class="brand-logo">
                 <img src="../icons/stok-belanja.svg" alt="Logo Stok & Belanja">
             </div>
-            <div class="brand-title">Stok &amp; Belanja<br>Rumah Tangga</div>
+            <div class="brand-title">Stok & Belanja<br>Rumah Tangga</div>
         </div>
 
         <ul class="nav-menu">
@@ -39,7 +46,7 @@ $ringkasan = [
         </ul>
 
         <div class="nav-logout">
-            <a href="login.php" class="nav-link"><img src="../icons/logout.svg" alt=""><span>Logout</span></a>
+            <a href="logout.php" class="nav-link"><img src="../icons/logout.svg" alt=""><span>Logout</span></a>
         </div>
     </aside>
 
@@ -58,7 +65,7 @@ $ringkasan = [
 
             <div class="user-profile">
                 
-                <span><?= htmlspecialchars($namaPengguna) ?> &#9662;</span>
+                <span><?= htmlspecialchars($namaPengguna, ENT_QUOTES, 'UTF-8') ?> &#9662;</span>
             </div>
         </header>
 
@@ -66,7 +73,7 @@ $ringkasan = [
         <main class="content">
             <div class="page-header">
                 <h1>Dashboard</h1>
-                <div class="breadcrumb">Beranda &gt; <span>Dashboard</span></div>
+                <div class="breadcrumb">Beranda & <span>Dashboard</span></div>
             </div>
 
             <!-- 3 Stat Cards -->

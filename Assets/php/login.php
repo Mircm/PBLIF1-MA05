@@ -1,44 +1,45 @@
 <?php
 session_start();
+require __DIR__ . '/db.php';
 
-$demoUser = [
-    'name' => 'Pengguna Demo',
-    'username' => 'demo',
-    'email' => 'demo@contoh.com',
-    'password' => password_hash('Demo123!', PASSWORD_DEFAULT),
-];
-$registeredUsers = $_SESSION['registered_users'] ?? [];
 $message = $_SESSION['flash_message'] ?? '';
 $messageType = $_SESSION['flash_type'] ?? 'success';
 unset($_SESSION['flash_message'], $_SESSION['flash_type']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $loginName = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $loginName = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     $messageType = 'error';
 
     if ($loginName === '' || $password === '') {
         $message = 'Username/email dan password wajib diisi.';
     } else {
-        $users = array_merge([$demoUser], $registeredUsers);
-        $matchedUser = null;
+        try {
+            $pdo = getDatabaseConnection();
+            $statement = $pdo->prepare(
+                'SELECT id, nama_lengkap, username, email, password_hash
+                 FROM users
+                 WHERE username = :username OR email = :email
+                 LIMIT 1'
+            );
+            $statement->execute([
+                'username' => $loginName,
+                'email' => $loginName,
+            ]);
+            $matchedUser = $statement->fetch();
 
-        foreach ($users as $user) {
-            if (
-                strcasecmp($loginName, $user['username']) === 0
-                || strcasecmp($loginName, $user['email']) === 0
-            ) {
-                $matchedUser = $user;
-                break;
+            if ($matchedUser && password_verify($password, $matchedUser['password_hash'])) {
+                session_regenerate_id(true);
+                $_SESSION['user_id'] = (int)$matchedUser['id'];
+                $_SESSION['current_user'] = $matchedUser['nama_lengkap'];
+                header('Location: dashboard.php');
+                exit;
             }
-        }
 
-        if ($matchedUser && password_verify($password, $matchedUser['password'])) {
-            $_SESSION['current_user'] = $matchedUser['username'];
-            header('Location: dashboard.php');
-            exit;
-        } else {
             $message = 'Username/email atau password salah. Periksa kembali data akun Anda.';
+        } catch (PDOException $exception) {
+            error_log($exception->getMessage());
+            $message = 'Tidak dapat memeriksa akun. Pastikan MySQL Laragon aktif dan tabel users sudah tersedia.';
         }
     }
 }
@@ -67,12 +68,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="auth-content">
                 <h2>Login</h2>
                 <p class="subtitle">Masuk untuk mengakses akun Anda</p>
-
-                <p class="demo-account">
-                    Akun demo untuk mencoba:<br>
-                    Username: <strong>demo</strong> atau email: <strong>demo@contoh.com</strong><br>
-                    Password: <strong>Demo123!</strong>
-                </p>
 
                 <form class="auth-form" action="login.php" method="post">
                     <label for="username">Username / Email</label>
@@ -113,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </form>
 
                 <hr>
-                <p class="switch-prompt">Belum punya akun? <span class="disabled-link" aria-disabled="true"><a href="regist.php">Registrasi</a></span></p>
+                <p class="switch-prompt">Belum punya akun? <a href="regist.php">Registrasi</a></p>
             </div>
         </section>
     </main>
