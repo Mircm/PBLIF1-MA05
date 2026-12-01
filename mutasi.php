@@ -292,7 +292,7 @@ function h($value)
 
             <dialog class="mutation-dialog" id="mutation-dialog" aria-labelledby="mutation-dialog-title">
                 <div class="dialog-heading">
-                    <h2 id="mutation-dialog-title"><?= $formAction === 'update' ? 'Edit Mutasi Stok' : 'Tambah Catat Mutasi Stok' ?></h2>
+                    <h2 id="mutation-dialog-title"><?= $formAction === 'update' ? 'Edit Mutasi Stok' : 'Catat Mutasi Stok' ?></h2>
                     <button class="dialog-close" type="button" data-close-mutation aria-label="Tutup popup">&times;</button>
                 </div>
                 <form class="mutation-form" method="post" action="mutasi.php">
@@ -351,7 +351,6 @@ function h($value)
             <section class="history-panel" aria-labelledby="history-title">
                 <div class="history-heading">
                     <h2 id="history-title">Riwayat Stok</h2>
-                    <button class="mutation-save-button" type="button" id="open-create-dialog">+ Tambah Catat Mutasi Stok</button>
                 </div>
                 <form class="mutation-filters" method="get" action="mutasi.php">
                     <input type="hidden" name="q" value="<?= h($searchQuery) ?>">
@@ -370,6 +369,7 @@ function h($value)
                     </label>
                     <button class="mutation-save-button" type="submit">Terapkan filter</button>
                     <a class="secondary-button filter-reset" href="mutasi.php">Hapus filter</a>
+                    <button class="mutation-save-button mutation-add-button" type="button" id="open-create-dialog">+ Catat Mutasi Stok</button>
                 </form>
                 <div class="table-wrap">
                     <table class="history-table">
@@ -441,7 +441,7 @@ function h($value)
             fields.namedItem('tanggal').value = data ? data.tanggal : '<?= h(date('Y-m-d')) ?>';
             fields.namedItem('keterangan').value = data ? data.keterangan : '';
             document.getElementById('mutation-dialog-title').textContent =
-                mode === 'update' ? 'Edit Mutasi Stok' : 'Tambah Catat Mutasi Stok';
+                mode === 'update' ? 'Edit Mutasi Stok' : 'Catat Mutasi Stok';
             mutationForm.querySelector('[type="submit"]').textContent =
                 mode === 'update' ? 'Simpan Perubahan' : 'Simpan Mutasi';
             mutationDialog.showModal();

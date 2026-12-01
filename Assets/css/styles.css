@@ -532,6 +532,10 @@ select:disabled {
     min-width: 150px;
 }
 
+.mutation-add-button {
+    margin-left: auto;
+}
+
 .mutation-filters select,
 .mutation-filters input[type="date"],
 .content-field select {
