@@ -8,21 +8,23 @@ if (empty($_SESSION['user_id'])) {
 
 require __DIR__ . '/db.php';
 
-$namaPengguna = $_SESSION['current_user'];
+$namaPengguna = $_SESSION['current_user'] ?? 'Pengguna';
 $csrfToken = $_SESSION['csrf_token'] ?? bin2hex(random_bytes(32));
 $_SESSION['csrf_token'] = $csrfToken;
 $pesan = $_SESSION['flash_message'] ?? '';
 $tipePesan = $_SESSION['flash_type'] ?? 'success';
 unset($_SESSION['flash_message'], $_SESSION['flash_type']);
 
+$allowedStatus = ['Aman', 'Menipis', 'Habis'];
+
 $form = [
-    'barang' => '',
-    'jenis' => 'Masuk',
-    'jumlah' => '',
-    'tanggal' => date('Y-m-d'),
-    'keterangan' => '',
+    'nama_barang' => '',
+    'kategori' => '',
+    'satuan' => '',
+    'lokasi' => '',
+    'status' => 'Aman',
 ];
-$riwayatMutasi = [];
+$dataBarang = [];
 $editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
 $editMode = $editId !== null && $editId !== false && $editId > 0;
 $formAction = $editMode ? 'update' : 'create';
@@ -35,7 +37,7 @@ try {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $token = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
-        if (!is_string($token) || !hash_equals($csrfToken, $token)) {
+        if (!hash_equals($csrfToken, $token)) {
             http_response_code(400);
             throw new RuntimeException('Permintaan tidak valid. Muat ulang halaman lalu coba lagi.');
         }
@@ -48,117 +50,113 @@ try {
                 throw new RuntimeException('Data barang yang akan dihapus tidak valid.');
             }
 
-            $statement = $pdo->prepare('DELETE FROM mutasi_stok WHERE id = :id');
+            $statement = $pdo->prepare('DELETE FROM barang WHERE id = :id');
             $statement->execute(['id' => $id]);
             if ($statement->rowCount() === 0) {
                 throw new RuntimeException('Data barang tidak ditemukan atau sudah dihapus.');
             }
 
-            $_SESSION['flash_message'] = 'Riwayat barang berhasil dihapus.';
+            $_SESSION['flash_message'] = 'Data barang berhasil dihapus.';
             $_SESSION['flash_type'] = 'success';
             header('Location: barang.php');
             exit;
         }
 
         if ($action !== 'create' && $action !== 'update') {
-            throw new RuntimeException('Aksi mutasi tidak dikenal.');
+            throw new RuntimeException('Aksi barang tidak dikenal.');
         }
 
         $formAction = $action;
-        $formId = $action === 'update' && $id !== false && $id !== null && $id > 0 ? $id : null;
+        $formId = ($action === 'update' && $id !== false && $id !== null && $id > 0) ? $id : null;
         $formOpen = true;
-        $form['barang'] = is_string($_POST['barang'] ?? null) ? trim($_POST['barang']) : '';
-        $form['jenis'] = is_string($_POST['jenis'] ?? null) ? $_POST['jenis'] : '';
-        $form['jumlah'] = is_string($_POST['jumlah'] ?? null) ? trim($_POST['jumlah']) : '';
-        $form['tanggal'] = is_string($_POST['tanggal'] ?? null) ? $_POST['tanggal'] : '';
-        $form['keterangan'] = is_string($_POST['keterangan'] ?? null) ? trim($_POST['keterangan']) : '';
-
-        $parsedDate = DateTime::createFromFormat('!Y-m-d', $form['tanggal']);
-        $tanggalValid = $parsedDate !== false && $parsedDate->format('Y-m-d') === $form['tanggal'];
-        $jumlahValid = filter_var($form['jumlah'], FILTER_VALIDATE_INT) !== false
-            && (int)$form['jumlah'] > 0;
+        $form['nama_barang'] = is_string($_POST['nama_barang'] ?? null) ? trim($_POST['nama_barang']) : '';
+        $form['kategori'] = is_string($_POST['kategori'] ?? null) ? trim($_POST['kategori']) : '';
+        $form['satuan'] = is_string($_POST['satuan'] ?? null) ? trim($_POST['satuan']) : '';
+        $form['lokasi'] = is_string($_POST['lokasi'] ?? null) ? trim($_POST['lokasi']) : '';
+        $form['status'] = is_string($_POST['status'] ?? null) ? trim($_POST['status']) : 'Aman';
 
         if (
-            $form['barang'] === ''
-            || !in_array($form['jenis'], ['Masuk', 'Keluar'], true)
-            || !$jumlahValid
-            || !$tanggalValid
+            $form['nama_barang'] === ''
+            || $form['kategori'] === ''
+            || $form['satuan'] === ''
+            || $form['lokasi'] === ''
+            || !in_array($form['status'], $allowedStatus, true)
         ) {
-            throw new RuntimeException('Isi barang, jenis, jumlah lebih dari 0, dan tanggal dengan benar.');
+            throw new RuntimeException('Lengkapi nama barang, kategori, satuan, lokasi, dan status dengan benar.');
         }
 
         if ($action === 'create') {
             $statement = $pdo->prepare(
-                'INSERT INTO mutasi_stok (barang, jenis, jumlah, tanggal, keterangan)
-                 VALUES (:barang, :jenis, :jumlah, :tanggal, :keterangan)'
+                'INSERT INTO barang (nama_barang, kategori, satuan, lokasi, status)
+                 VALUES (:nama_barang, :kategori, :satuan, :lokasi, :status)'
             );
             $statement->execute([
-                'barang' => $form['barang'],
-                'jenis' => $form['jenis'],
-                'jumlah' => (int)$form['jumlah'],
-                'tanggal' => $form['tanggal'],
-                'keterangan' => $form['keterangan'],
+                'nama_barang' => $form['nama_barang'],
+                'kategori' => $form['kategori'],
+                'satuan' => $form['satuan'],
+                'lokasi' => $form['lokasi'],
+                'status' => $form['status'],
             ]);
-            $_SESSION['flash_message'] = 'Mutasi stok berhasil dicatat.';
+            $_SESSION['flash_message'] = 'Data barang berhasil ditambahkan.';
         } else {
             if ($id === false || $id === null || $id < 1) {
-                throw new RuntimeException('Data mutasi yang akan diubah tidak valid.');
+                throw new RuntimeException('Data barang yang akan diubah tidak valid.');
             }
 
             $statement = $pdo->prepare(
-                'UPDATE mutasi_stok
-                 SET barang = :barang, jenis = :jenis, jumlah = :jumlah,
-                     tanggal = :tanggal, keterangan = :keterangan
+                'UPDATE barang
+                 SET nama_barang = :nama_barang, kategori = :kategori, satuan = :satuan,
+                     lokasi = :lokasi, status = :status
                  WHERE id = :id'
             );
             $statement->execute([
-                'barang' => $form['barang'],
-                'jenis' => $form['jenis'],
-                'jumlah' => (int)$form['jumlah'],
-                'tanggal' => $form['tanggal'],
-                'keterangan' => $form['keterangan'],
+                'nama_barang' => $form['nama_barang'],
+                'kategori' => $form['kategori'],
+                'satuan' => $form['satuan'],
+                'lokasi' => $form['lokasi'],
+                'status' => $form['status'],
                 'id' => $id,
             ]);
-            $_SESSION['flash_message'] = 'Mutasi stok berhasil diperbarui.';
+            $_SESSION['flash_message'] = 'Data barang berhasil diperbarui.';
         }
 
         $_SESSION['flash_type'] = 'success';
-        header('Location: mutasi.php');
+        header('Location: barang.php');
         exit;
     }
 
     if ($editMode) {
         $statement = $pdo->prepare(
-            'SELECT id, barang, jenis, jumlah, tanggal, keterangan
-             FROM mutasi_stok WHERE id = :id'
+            'SELECT id, nama_barang, kategori, satuan, lokasi, status
+             FROM barang WHERE id = :id'
         );
         $statement->execute(['id' => $editId]);
         $dataEdit = $statement->fetch();
         if (!$dataEdit) {
             $editMode = false;
             $formOpen = false;
-            $pesan = 'Data mutasi yang dipilih tidak ditemukan.';
+            $pesan = 'Data barang yang dipilih tidak ditemukan.';
             $tipePesan = 'error';
         } else {
             $form = [
-                'barang' => $dataEdit['barang'],
-                'jenis' => $dataEdit['jenis'],
-                'jumlah' => (string)$dataEdit['jumlah'],
-                'tanggal' => $dataEdit['tanggal'],
-                'keterangan' => $dataEdit['keterangan'],
+                'nama_barang' => $dataEdit['nama_barang'],
+                'kategori' => $dataEdit['kategori'],
+                'satuan' => $dataEdit['satuan'],
+                'lokasi' => $dataEdit['lokasi'],
+                'status' => $dataEdit['status'],
             ];
         }
     }
 
     $statement = $pdo->query(
-        'SELECT id, barang, jenis, jumlah, tanggal, keterangan
-         FROM mutasi_stok ORDER BY tanggal DESC, id DESC'
+        'SELECT id, nama_barang, kategori, satuan, lokasi, status
+         FROM barang ORDER BY id DESC'
     );
-    $riwayatMutasi = $statement->fetchAll();
+    $dataBarang = $statement->fetchAll();
 } catch (PDOException $exception) {
-    $error = 'Tidak dapat mengakses database mutasi. Pastikan MySQL Laragon aktif, database pblif1-ma05 tersedia, dan tabel mutasi_stok sudah dibuat.';
+    $error = 'Tidak dapat mengakses database barang. Pastikan MySQL Laragon aktif, database pblif1-ma05 tersedia, dan tabel barang sudah dibuat.';
     error_log($exception->getMessage());
-    $riwayatMutasi = [];
+    $dataBarang = [];
 } catch (RuntimeException $exception) {
     $pesan = $exception->getMessage();
     $tipePesan = 'error';
@@ -170,12 +168,12 @@ try {
     if (isset($pdo)) {
         try {
             $statement = $pdo->query(
-                'SELECT id, barang, jenis, jumlah, tanggal, keterangan
-                 FROM mutasi_stok ORDER BY tanggal DESC, id DESC'
+                'SELECT id, nama_barang, kategori, satuan, lokasi, status
+                 FROM barang ORDER BY id DESC'
             );
-            $riwayatMutasi = $statement->fetchAll();
+            $dataBarang = $statement->fetchAll();
         } catch (PDOException $databaseException) {
-            $error = 'Tidak dapat memuat riwayat mutasi dari database.';
+            $error = 'Tidak dapat memuat data barang dari database.';
             error_log($databaseException->getMessage());
         }
     }
@@ -191,7 +189,7 @@ function h($value)
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mutasi Stok | Stok & Belanja Rumah Tangga</title>
+    <title>Data Barang | Stok & Belanja Rumah Tangga</title>
     <link rel="stylesheet" href="../css/styles.css?v=<?= filemtime(__DIR__ . '/../css/styles.css') ?>">
     <link rel="icon" type="image/svg+xml" href="../icons/stok-belanja.svg">
 </head>
@@ -207,8 +205,8 @@ function h($value)
         <ul class="nav-menu">
             <li class="nav-item"><a href="dashboard.php" class="nav-link"><img src="../icons/dashboard.svg" alt=""><span>Dashboard</span></a></li>
             <li class="nav-item"><a href="kategori.php" class="nav-link"><img src="../icons/kategori.svg" alt=""><span>Kategori</span></a></li>
-            <li class="nav-item"><a href="barang.php" class="nav-link"><img src="../icons/barang.svg" alt=""><span>Barang</span></a></li>
-            <li class="nav-item"><a href="mutasi.php" class="nav-link active"><img src="../icons/mutasi-stok.svg" alt=""><span>Mutasi Stok</span></a></li>
+            <li class="nav-item"><a href="barang.php" class="nav-link active"><img src="../icons/barang.svg" alt=""><span>Barang</span></a></li>
+            <li class="nav-item"><a href="mutasi.php" class="nav-link"><img src="../icons/mutasi-stok.svg" alt=""><span>Mutasi Stok</span></a></li>
             <li class="nav-item"><a href="belanja.php" class="nav-link"><img src="../icons/daftar-belanja.svg" alt=""><span>Daftar Belanja</span></a></li>
             <li class="nav-item"><a href="laporan.php" class="nav-link"><img src="../icons/laporan.svg" alt=""><span>Laporan</span></a></li>
         </ul>
@@ -241,38 +239,40 @@ function h($value)
                 <p class="form-message <?= h($tipePesan) ?>" role="status"><?= h($pesan) ?></p>
             <?php endif; ?>
 
-            <dialog class="mutation-dialog" id="mutation-dialog" aria-labelledby="mutation-dialog-title">
+            <dialog class="mutation-dialog" id="barang-dialog" aria-labelledby="barang-dialog-title">
                 <div class="dialog-heading">
-                    <h2 id="mutation-dialog-title"><?= $formAction === 'update' ? 'Edit Mutasi Stok' : 'Tambah Catat Mutasi Stok' ?></h2>
-                    <button class="dialog-close" type="button" data-close-mutation aria-label="Tutup popup">&times;</button>
+                    <h2 id="barang-dialog-title"><?= $formAction === 'update' ? 'Edit Data Barang' : 'Tambah Data Barang' ?></h2>
+                    <button class="dialog-close" type="button" data-close-barang aria-label="Tutup popup">&times;</button>
                 </div>
                 <form class="mutation-form" method="post" action="barang.php">
                     <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                     <input type="hidden" name="action" value="<?= h($formAction) ?>">
                     <input type="hidden" name="id" value="<?= $formId ? (int)$formId : '' ?>">
 
-                    <label class="content-field">Barang *
-                        <input type="text" name="barang" maxlength="150" value="<?= h($form['barang']) ?>" placeholder="Nama barang" required>
+                    <label class="content-field">Nama Barang *
+                        <input type="text" name="nama_barang" maxlength="150" value="<?= h($form['nama_barang']) ?>" placeholder="Contoh: Beras Pandan Wangi" required>
                     </label>
-                    <fieldset class="content-field mutation-type-field">
-                        <legend>Jenis barang *</legend>
-                        <div class="mutation-type-options">
-                            <label><input type="radio" name="jenis" value="Masuk" <?= $form['jenis'] === 'Masuk' ? 'checked' : '' ?> required> Masuk</label>
-                            <label><input type="radio" name="jenis" value="Keluar" <?= $form['jenis'] === 'Keluar' ? 'checked' : '' ?>> Keluar</label>
-                        </div>
-                    </fieldset>
-                    <label class="content-field">satuan *
-                        <input type="number" name="jumlah" min="1" value="<?= h($form['jumlah']) ?>" required>
+                    <label class="content-field">Kategori *
+                        <input type="text" name="kategori" maxlength="100" value="<?= h($form['kategori']) ?>" placeholder="Contoh: Bahan Pokok" required>
                     </label>
-                    <label class="content-field">Tanggal *
-                        <input type="date" name="tanggal" value="<?= h($form['tanggal']) ?>" required>
+                    <label class="content-field">Satuan *
+                        <input type="text" name="satuan" maxlength="50" value="<?= h($form['satuan']) ?>" placeholder="Contoh: kg, pcs, liter" required>
                     </label>
-                    <label class="content-field mutation-description">Keterangan
-                        <input type="text" name="keterangan" maxlength="255" value="<?= h($form['keterangan']) ?>" placeholder="Contoh: Beli di pasar">
+                    <label class="content-field">Lokasi *
+                        <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']) ?>" placeholder="Contoh: Rak Dapur" required>
+                    </label>
+                    <label class="content-field">Status *
+                        <select name="status" required>
+                            <?php foreach ($allowedStatus as $statusOption): ?>
+                                <option value="<?= h($statusOption) ?>" <?= $form['status'] === $statusOption ? 'selected' : '' ?>>
+                                    <?= h($statusOption) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </label>
                     <div class="mutation-actions">
                         <button class="mutation-save-button" type="submit"><?= $formAction === 'update' ? 'Simpan Perubahan' : 'Simpan Data Barang' ?></button>
-                        <button class="secondary-button" type="button" data-close-mutation>Batal</button>
+                        <button class="secondary-button" type="button" data-close-barang>Batal</button>
                     </div>
                 </form>
             </dialog>
@@ -286,7 +286,7 @@ function h($value)
                 <form method="post" action="barang.php" class="dialog-actions">
                     <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                     <input type="hidden" name="action" value="delete">
-                    <input type="hidden" name="id" id="delete-mutation-id" value="">
+                    <input type="hidden" name="id" id="delete-barang-id" value="">
                     <button class="delete-confirm-button" type="submit">Ya, Hapus</button>
                     <button class="secondary-button" type="button" data-close-delete>Batal</button>
                 </form>
@@ -311,33 +311,33 @@ function h($value)
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($riwayatMutasi as $index => $mutasi): ?>
+                            <?php foreach ($dataBarang as $index => $barang): ?>
                                 <tr>
                                     <td><?= $index + 1 ?></td>
-                                    <td><?= h($mutasi['nama_barang']) ?></td>
-                                    <td><?= h($mutasi['kategori']) ?></td>
-                                    <td><?= h($mutasi['satuan']) ?></td>
-                                    <td><?= h($mutasi['lokasi']) ?></td>
-                                    <td><?= h($mutasi['status']) ?></td>
+                                    <td><?= h($barang['nama_barang']) ?></td>
+                                    <td><?= h($barang['kategori']) ?></td>
+                                    <td><?= h($barang['satuan']) ?></td>
+                                    <td><?= h($barang['lokasi']) ?></td>
+                                    <td><?= h($barang['status']) ?></td>
                                     <td>
                                         <div class="history-actions">
                                             <button class="table-button" type="button"
-                                                data-edit-mutation
-                                                data-id="<?= (int)$mutasi['id'] ?>"
-                                                data-barang="<?= h($mutasi['barang']) ?>"
-                                                data-jenis="<?= h($mutasi['kategori']) ?>"
-                                                data-jumlah="<?= (int)$mutasi['jumlah'] ?>"
-                                                data-tanggal="<?= h($mutasi['tanggal']) ?>"
-                                                data-keterangan="<?= h($mutasi['keterangan']) ?>">Edit</button>
+                                                data-edit-barang
+                                                data-id="<?= (int)$barang['id'] ?>"
+                                                data-nama-barang="<?= h($barang['nama_barang']) ?>"
+                                                data-kategori="<?= h($barang['kategori']) ?>"
+                                                data-satuan="<?= h($barang['satuan']) ?>"
+                                                data-lokasi="<?= h($barang['lokasi']) ?>"
+                                                data-status="<?= h($barang['status']) ?>">Edit</button>
                                             <button class="table-button" type="button"
-                                                data-delete-mutation
-                                                data-id="<?= (int)$mutasi['id'] ?>"
-                                                data-barang="<?= h($mutasi['barang']) ?>">Hapus</button>
+                                                data-delete-barang
+                                                data-id="<?= (int)$barang['id'] ?>"
+                                                data-nama-barang="<?= h($barang['nama_barang']) ?>">Hapus</button>
                                         </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
-                            <?php if (!$error && count($riwayatMutasi) === 0): ?>
+                            <?php if (!$error && count($dataBarang) === 0): ?>
                                 <tr><td class="empty-history" colspan="7">Belum ada data barang.</td></tr>
                             <?php endif; ?>
                         </tbody>
@@ -347,56 +347,56 @@ function h($value)
         </main>
     </div>
     <script>
-        const mutationDialog = document.getElementById('mutation-dialog');
+        const barangDialog = document.getElementById('barang-dialog');
         const deleteDialog = document.getElementById('delete-dialog');
-        const mutationForm = mutationDialog.querySelector('form');
+        const barangForm = barangDialog.querySelector('form');
 
-        function openMutationDialog(mode, data) {
-            const fields = mutationForm.elements;
-            mutationForm.reset();
+        function openBarangDialog(mode, data) {
+            const fields = barangForm.elements;
+            barangForm.reset();
             fields.namedItem('action').value = mode;
             fields.namedItem('id').value = data ? data.id : '';
-            fields.namedItem('barang').value = data ? data.barang : '';
-            fields.namedItem('jenis').value = data ? data.jenis : 'Masuk';
-            fields.namedItem('jumlah').value = data ? data.jumlah : '';
-            fields.namedItem('tanggal').value = data ? data.tanggal : '<?= h(date('Y-m-d')) ?>';
-            fields.namedItem('keterangan').value = data ? data.keterangan : '';
-            document.getElementById('mutation-dialog-title').textContent =
-                mode === 'update' ? 'Edit Mutasi Stok' : 'Tambah data barang';
-            mutationForm.querySelector('[type="submit"]').textContent =
-                mode === 'update' ? 'Simpan Perubahan' : 'Simpan data Barang';
-            mutationDialog.showModal();
+            fields.namedItem('nama_barang').value = data ? data.namaBarang : '';
+            fields.namedItem('kategori').value = data ? data.kategori : '';
+            fields.namedItem('satuan').value = data ? data.satuan : '';
+            fields.namedItem('lokasi').value = data ? data.lokasi : '';
+            fields.namedItem('status').value = data ? data.status : 'Aman';
+            document.getElementById('barang-dialog-title').textContent =
+                mode === 'update' ? 'Edit Data Barang' : 'Tambah Data Barang';
+            barangForm.querySelector('[type="submit"]').textContent =
+                mode === 'update' ? 'Simpan Perubahan' : 'Simpan Data Barang';
+            barangDialog.showModal();
         }
 
         document.getElementById('open-create-dialog').addEventListener('click', function () {
-            openMutationDialog('create', null);
+            openBarangDialog('create', null);
         });
 
-        document.querySelectorAll('[data-edit-mutation]').forEach(function (button) {
+        document.querySelectorAll('[data-edit-barang]').forEach(function (button) {
             button.addEventListener('click', function () {
-                openMutationDialog('update', {
+                openBarangDialog('update', {
                     id: button.dataset.id,
-                    barang: button.dataset.barang,
-                    jenis: button.dataset.jenis,
-                    jumlah: button.dataset.jumlah,
-                    tanggal: button.dataset.tanggal,
-                    keterangan: button.dataset.keterangan
+                    namaBarang: button.dataset.namaBarang,
+                    kategori: button.dataset.kategori,
+                    satuan: button.dataset.satuan,
+                    lokasi: button.dataset.lokasi,
+                    status: button.dataset.status
                 });
             });
         });
 
-        document.querySelectorAll('[data-delete-mutation]').forEach(function (button) {
+        document.querySelectorAll('[data-delete-barang]').forEach(function (button) {
             button.addEventListener('click', function () {
-                document.getElementById('delete-mutation-id').value = button.dataset.id;
+                document.getElementById('delete-barang-id').value = button.dataset.id;
                 document.getElementById('delete-dialog-message').textContent =
-                    'Hapus riwayat mutasi "' + button.dataset.barang + '"?';
+                    'Hapus data barang "' + button.dataset.namaBarang + '"?';
                 deleteDialog.showModal();
             });
         });
 
-        document.querySelectorAll('[data-close-mutation]').forEach(function (button) {
+        document.querySelectorAll('[data-close-barang]').forEach(function (button) {
             button.addEventListener('click', function () {
-                mutationDialog.close();
+                barangDialog.close();
             });
         });
 
@@ -406,7 +406,7 @@ function h($value)
             });
         });
 
-        [mutationDialog, deleteDialog].forEach(function (dialog) {
+        [barangDialog, deleteDialog].forEach(function (dialog) {
             dialog.addEventListener('click', function (event) {
                 if (event.target === dialog) {
                     dialog.close();
@@ -415,7 +415,7 @@ function h($value)
         });
 
         <?php if ($formOpen): ?>
-            mutationDialog.showModal();
+            barangDialog.showModal();
         <?php endif; ?>
     </script>
 </body>
