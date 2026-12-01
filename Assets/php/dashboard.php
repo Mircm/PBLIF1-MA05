@@ -89,7 +89,7 @@ $ringkasan = [
 
             <!-- Action Buttons -->
             <section class="action-bar">
-                <a href="#tambah-barang" class="btn btn-primary">+ Tambah Barang</a>
+                <a href="tambah_barang.php" class="btn btn-primary">+ Tambah Barang</a>
                 <a href="#catat-mutasi" class="btn btn-primary">+ Catat Mutasi</a>
                 <a href="#daftar-belanja" class="btn btn-outline">Lihat Daftar Belanja</a>
             </section>
