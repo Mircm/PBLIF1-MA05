@@ -56,7 +56,7 @@ try {
 
             $_SESSION['flash_message'] = 'Riwayat barang berhasil dihapus.';
             $_SESSION['flash_type'] = 'success';
-            header('Location: mutasi.php');
+            header('Location: barang.php');
             exit;
         }
 
