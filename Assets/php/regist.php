@@ -1,20 +1,16 @@
 <?php
 session_start();
+require __DIR__ . '/db.php';
 
-$demoUser = [
-    'username' => 'demo',
-    'email' => 'demo@contoh.com',
-];
-$registeredUsers = $_SESSION['registered_users'] ?? [];
 $message = '';
 $messageType = 'error';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $name = trim($_POST['nama_lengkap'] ?? '');
-    $username = trim($_POST['username'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
-    $confirmPassword = $_POST['konfirmasi_password'] ?? '';
+    $name = is_string($_POST['nama_lengkap'] ?? null) ? trim($_POST['nama_lengkap']) : '';
+    $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+    $confirmPassword = is_string($_POST['konfirmasi_password'] ?? null) ? $_POST['konfirmasi_password'] : '';
 
     if ($name === '' || $username === '' || $email === '' || $password === '' || $confirmPassword === '') {
         $message = 'Semua kolom wajib diisi.';
@@ -25,34 +21,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($password !== $confirmPassword) {
         $message = 'Konfirmasi password tidak sama dengan password.';
     } else {
-        $allUsers = array_merge([$demoUser], $registeredUsers);
-        $usernameExists = false;
-        $emailExists = false;
-
-        foreach ($allUsers as $user) {
-            if (strcasecmp($username, $user['username']) === 0) {
-                $usernameExists = true;
-            }
-            if (strcasecmp($email, $user['email']) === 0) {
-                $emailExists = true;
-            }
-        }
-
-        if ($usernameExists) {
-            $message = 'Username sudah digunakan. Silakan pilih username lain.';
-        } elseif ($emailExists) {
-            $message = 'Email sudah terdaftar. Silakan gunakan email lain.';
-        } else {
-            $_SESSION['registered_users'][] = [
-                'name' => $name,
+        try {
+            $pdo = getDatabaseConnection();
+            $statement = $pdo->prepare(
+                'SELECT username, email FROM users
+                 WHERE username = :username OR email = :email
+                 LIMIT 1'
+            );
+            $statement->execute([
                 'username' => $username,
                 'email' => $email,
-                'password' => password_hash($password, PASSWORD_DEFAULT),
-            ];
-            $_SESSION['flash_message'] = 'Registrasi berhasil. Silakan masuk dengan akun baru Anda.';
-            $_SESSION['flash_type'] = 'success';
-            header('Location: login.php');
-            exit;
+            ]);
+            $existingUser = $statement->fetch();
+
+            if ($existingUser) {
+                if (strcasecmp($username, $existingUser['username']) === 0) {
+                    $message = 'Username sudah digunakan. Silakan pilih username lain.';
+                } else {
+                    $message = 'Email sudah terdaftar. Silakan gunakan email lain.';
+                }
+            } else {
+                $statement = $pdo->prepare(
+                    'INSERT INTO users (nama_lengkap, username, email, password_hash)
+                     VALUES (:nama_lengkap, :username, :email, :password_hash)'
+                );
+                $statement->execute([
+                    'nama_lengkap' => $name,
+                    'username' => $username,
+                    'email' => $email,
+                    'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                ]);
+                $_SESSION['flash_message'] = 'Registrasi berhasil. Silakan masuk dengan akun baru Anda.';
+                $_SESSION['flash_type'] = 'success';
+                header('Location: login.php');
+                exit;
+            }
+        } catch (PDOException $exception) {
+            error_log($exception->getMessage());
+            if ($exception->getCode() === '23000') {
+                $message = 'Username atau email sudah terdaftar.';
+            } else {
+                $message = 'Registrasi gagal. Pastikan MySQL Laragon aktif dan tabel users sudah tersedia.';
+            }
         }
     }
 }
@@ -88,6 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         id="nama-lengkap"
                         name="nama_lengkap"
                         type="text"
+                        maxlength="100"
                         autocomplete="name"
                         placeholder="Masukkan nama lengkap"
                         required
@@ -98,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         id="username"
                         name="username"
                         type="text"
+                        maxlength="50"
                         autocomplete="username"
                         placeholder="Masukkan username"
                         required
@@ -108,6 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         id="email"
                         name="email"
                         type="email"
+                        maxlength="190"
                         autocomplete="email"
                         placeholder="Masukkan email"
                         required

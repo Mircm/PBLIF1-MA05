@@ -1,6 +1,13 @@
 
 <?php
-$namaPengguna = "demo123!";
+session_start();
+
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php');
+    exit;
+}
+
+$namaPengguna = $_SESSION['current_user'];
 
 $ringkasan = [
     'jumlah_barang'     => 0,
@@ -39,7 +46,7 @@ $ringkasan = [
         </ul>
 
         <div class="nav-logout">
-            <a href="login.php" class="nav-link"><img src="../icons/logout.svg" alt=""><span>Logout</span></a>
+            <a href="logout.php" class="nav-link"><img src="../icons/logout.svg" alt=""><span>Logout</span></a>
         </div>
     </aside>
 
@@ -58,7 +65,7 @@ $ringkasan = [
 
             <div class="user-profile">
                 
-                <span><?= htmlspecialchars($namaPengguna) ?> &#9662;</span>
+                <span><?= htmlspecialchars($namaPengguna, ENT_QUOTES, 'UTF-8') ?> &#9662;</span>
             </div>
         </header>
 
