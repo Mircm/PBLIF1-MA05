@@ -252,7 +252,7 @@ function h($value)
                     <label class="content-field">Nama Barang *
                         <input type="text" name="nama_barang" maxlength="150" value="<?= h($form['nama_barang']) ?>" placeholder="Contoh: Beras Pandan Wangi" required>
                     </label>
-                    <label class="content-field">Kategori *
+                    <label class="content-field">Kategori Barang *
                         <input type="text" name="kategori" maxlength="100" value="<?= h($form['kategori']) ?>" placeholder="Contoh: Bahan Pokok" required>
                     </label>
                     <label class="content-field">Satuan *
