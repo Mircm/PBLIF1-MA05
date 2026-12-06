@@ -22,21 +22,78 @@ function h($value)
 $namaPengguna = $_SESSION['current_user'] ?? 'Pengguna';
 $activePage = 'belanja';
 
+// filter nama, kategori, lokasi.
+$headerSearch = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$filterNama = is_string($_GET['nama'] ?? null) ? trim($_GET['nama']) : '';
+$filterKategori = filter_input(INPUT_GET, 'kategori', FILTER_VALIDATE_INT) ?: 0;
+$filterLokasi = is_string($_GET['lokasi'] ?? null) ? trim($_GET['lokasi']) : '';
+
+$headerSearchAction = $projectUrl . basename(__FILE__);
+$headerSearchQuery = $headerSearch;
+$headerSearchParams = [];
+if ($filterNama !== '') {
+    $headerSearchParams['nama'] = $filterNama;
+}
+if ($filterKategori > 0) {
+    $headerSearchParams['kategori'] = $filterKategori;
+}
+if ($filterLokasi !== '') {
+    $headerSearchParams['lokasi'] = $filterLokasi;
+}
+
+$kategoriOptions = [];
+$lokasiOptions = [];
 $daftarBelanja = [];
 $error = '';
 
-// Tahap 2: kolom dilengkapi, termasuk kekurangan dan status Habis/Rendah.
+$whereClauses = ['b.stok <= b.stok_minimum'];
+$params = [];
+
+if ($headerSearch !== '') {
+    $whereClauses[] = '(b.nama_barang LIKE :q_nama OR k.nama_kategori LIKE :q_kat OR b.lokasi LIKE :q_lok)';
+    $pattern = '%' . $headerSearch . '%';
+    $params['q_nama'] = $pattern;
+    $params['q_kat'] = $pattern;
+    $params['q_lok'] = $pattern;
+}
+
+if ($filterNama !== '') {
+    $whereClauses[] = 'b.nama_barang LIKE :filter_nama';
+    $params['filter_nama'] = '%' . $filterNama . '%';
+}
+
+if ($filterKategori > 0) {
+    $whereClauses[] = 'b.id_kategori = :filter_kategori';
+    $params['filter_kategori'] = $filterKategori;
+}
+
+if ($filterLokasi !== '') {
+    $whereClauses[] = 'b.lokasi = :filter_lokasi';
+    $params['filter_lokasi'] = $filterLokasi;
+}
+
 try {
     $pdo = getDatabaseConnection();
-    $daftarBelanja = $pdo->query(
-        'SELECT b.id_barang, b.nama_barang, k.nama_kategori, b.satuan,
-                b.stok, b.stok_minimum, b.lokasi,
-                (b.stok_minimum - b.stok) AS kekurangan
-         FROM barang b
-         INNER JOIN kategori k ON k.id_kategori = b.id_kategori
-         WHERE b.stok <= b.stok_minimum
-         ORDER BY b.stok ASC, b.nama_barang ASC'
+
+    $kategoriOptions = $pdo->query(
+        'SELECT id_kategori, nama_kategori FROM kategori ORDER BY nama_kategori'
     )->fetchAll();
+
+    $lokasiOptions = $pdo->query(
+        "SELECT DISTINCT lokasi FROM barang WHERE lokasi <> '' ORDER BY lokasi"
+    )->fetchAll(PDO::FETCH_COLUMN);
+
+    $sql = 'SELECT b.id_barang, b.nama_barang, k.nama_kategori, b.satuan,
+                   b.stok, b.stok_minimum, b.lokasi,
+                   (b.stok_minimum - b.stok) AS kekurangan
+            FROM barang b
+            INNER JOIN kategori k ON k.id_kategori = b.id_kategori
+            WHERE ' . implode(' AND ', $whereClauses) . '
+            ORDER BY b.stok ASC, b.nama_barang ASC';
+
+    $statement = $pdo->prepare($sql);
+    $statement->execute($params);
+    $daftarBelanja = $statement->fetchAll();
 } catch (PDOException $exception) {
     $error = 'Tidak dapat mengakses database barang. Pastikan MySQL aktif dan tabel barang tersedia.';
     error_log($exception->getMessage());
@@ -49,26 +106,9 @@ try {
     <meta charset="UTF-8">
     <base href="<?= h($baseUrl) ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Daftar Belanja | Stok &amp; Belanja Rumah Tangga</title>
+    <title>Daftar Belanja | Stok & Belanja Rumah Tangga</title>
     <link rel="stylesheet" href="Assets/css/styles.css?v=<?= filemtime($projectRoot . '/Assets/css/styles.css') ?>">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
-    <style>
-        .status-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            font-weight: 600;
-            font-size: 0.85rem;
-            white-space: nowrap;
-        }
-        .status-rendah { color: #b45309; }
-        .status-habis { color: #b91c1c; }
-        .belanja-summary {
-            margin: 0 0 14px;
-            font-size: 0.9rem;
-            color: #475569;
-        }
-    </style>
 </head>
 <body>
     <?php require $projectRoot . '/includes/app-header.php'; ?>
@@ -84,6 +124,34 @@ try {
         <?php endif; ?>
 
         <section class="history-panel" aria-labelledby="belanja-title">
+            <form class="filter-toolbar" method="get">
+                <?php if ($headerSearch !== ''): ?>
+                    <input type="hidden" name="q" value="<?= h($headerSearch) ?>">
+                <?php endif; ?>
+
+                <input type="text" name="nama" value="<?= h($filterNama) ?>" placeholder="Cari nama barang...">
+
+                <select name="kategori" aria-label="Filter Kategori">
+                    <option value="0">Semua Kategori</option>
+                    <?php foreach ($kategoriOptions as $kat): ?>
+                        <option value="<?= (int)$kat['id_kategori'] ?>" <?= $filterKategori === (int)$kat['id_kategori'] ? 'selected' : '' ?>>
+                            <?= h($kat['nama_kategori']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+
+                <select name="lokasi" aria-label="Filter Lokasi">
+                    <option value="">Semua Lokasi</option>
+                    <?php foreach ($lokasiOptions as $lok): ?>
+                        <option value="<?= h($lok) ?>" <?= $filterLokasi === $lok ? 'selected' : '' ?>>
+                            <?= h($lok) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+
+                <button class="secondary-button" type="submit">Filter</button>
+            </form>
+
             <h2 id="belanja-title">Barang yang Perlu Dibeli</h2>
 
             <div class="table-wrap">
@@ -132,7 +200,7 @@ try {
 
             <p class="belanja-summary" style="margin-top:14px;">
                 Daftar dibuat otomatis dari barang dengan stok &le; stok minimum.
-                Kolom Kekurangan = stok minimum &minus; stok.
+                Kolom Kekurangan = stok minimum - stok.
             </p>
         </section>
     </main>

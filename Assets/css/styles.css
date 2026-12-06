@@ -808,6 +808,54 @@ select:disabled {
     background: #f8fafb;
 }
 
+.filter-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.filter-toolbar input[type="text"],
+.filter-toolbar select {
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    font-size: 0.9rem;
+}
+
+.filter-toolbar input[type="text"] {
+    flex: 1 1 200px;
+}
+
+.filter-toolbar .toolbar-spacer {
+    margin-left: auto;
+}
+
+.status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.status-rendah {
+    color: #b45309;
+}
+
+.status-habis {
+    color: #b91c1c;
+}
+
+.belanja-summary {
+    margin: 0 0 14px;
+    color: #475569;
+    font-size: 0.9rem;
+}
+
 @media (max-width: 900px) {
     .mutation-form {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -944,6 +992,7 @@ select:disabled {
 }
 
 @media print {
+    .filter-toolbar,
     .sidebar,
     .topbar,
     .mutation-filters,

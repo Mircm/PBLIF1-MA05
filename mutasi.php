@@ -274,7 +274,7 @@ function h($value)
         <main class="content">
             <div class="page-header">
                 <h1>Mutasi Stok</h1>
-                <div class="breadcrumb">Beranda & <span>Mutasi Stok</span></div>
+                <div class="breadcrumb">Beranda &gt; <span>Mutasi Stok</span></div>
             </div>
 
             <?php if ($error !== ''): ?>
