@@ -24,30 +24,62 @@ $form = [
     'lokasi' => '',
 ];
 $kategoriOptions = [];
+$lokasiOptions = [];
 $dataBarang = [];
-$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+
+// Parameter Pencarian & Filter (Header & Filter Bar)
+$headerSearch = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$filterNama = is_string($_GET['nama'] ?? null) ? trim($_GET['nama']) : '';
+$filterKategori = filter_input(INPUT_GET, 'kategori', FILTER_VALIDATE_INT) ?: 0;
+$filterLokasi = is_string($_GET['lokasi'] ?? null) ? trim($_GET['lokasi']) : '';
+$filterStatus = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : '';
+
+// Pagination
+$perPage = 8;
+$page = max(1, (int)(filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1));
+$totalRows = 0;
+$totalPages = 1;
+
 $activePage = 'barang';
 $headerSearchAction = 'barang.php';
-$headerSearchQuery = $searchQuery;
+$headerSearchQuery = $headerSearch;
+
+$whereClauses = [];
 $filterParams = [];
-$filterSql = '';
-if ($searchQuery !== '') {
-    $filterSql = ' WHERE b.nama_barang LIKE :nama_barang
-                   OR k.nama_kategori LIKE :nama_kategori
-                   OR b.lokasi LIKE :lokasi';
-    $searchPattern = '%' . $searchQuery . '%';
-    $filterParams = [
-        'nama_barang' => $searchPattern,
-        'nama_kategori' => $searchPattern,
-        'lokasi' => $searchPattern,
-    ];
+
+if ($headerSearch !== '') {
+    $whereClauses[] = '(b.nama_barang LIKE :q_nama OR k.nama_kategori LIKE :q_kat OR b.lokasi LIKE :q_lok)';
+    $pattern = '%' . $headerSearch . '%';
+    $filterParams['q_nama'] = $pattern;
+    $filterParams['q_kat'] = $pattern;
+    $filterParams['q_lok'] = $pattern;
 }
-$historySql = 'SELECT b.id_barang, b.id_kategori, b.nama_barang, k.nama_kategori,
-                      b.satuan, b.stok, b.stok_minimum, b.lokasi
-               FROM barang b
-               INNER JOIN kategori k ON k.id_kategori = b.id_kategori'
-    . $filterSql
-    . ' ORDER BY b.id_barang DESC';
+
+if ($filterNama !== '') {
+    $whereClauses[] = 'b.nama_barang LIKE :filter_nama';
+    $filterParams['filter_nama'] = '%' . $filterNama . '%';
+}
+
+if ($filterKategori > 0) {
+    $whereClauses[] = 'b.id_kategori = :filter_kategori';
+    $filterParams['filter_kategori'] = $filterKategori;
+}
+
+if ($filterLokasi !== '') {
+    $whereClauses[] = 'b.lokasi = :filter_lokasi';
+    $filterParams['filter_lokasi'] = $filterLokasi;
+}
+
+if ($filterStatus === 'aman') {
+    $whereClauses[] = 'b.stok > b.stok_minimum';
+} elseif ($filterStatus === 'rendah') {
+    $whereClauses[] = 'b.stok > 0 AND b.stok <= b.stok_minimum';
+} elseif ($filterStatus === 'habis') {
+    $whereClauses[] = 'b.stok <= 0';
+}
+
+$filterSql = count($whereClauses) > 0 ? ' WHERE ' . implode(' AND ', $whereClauses) : '';
+
 $editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
 $editMode = $editId !== null && $editId !== false && $editId > 0;
 $formAction = $editMode ? 'update' : 'create';
@@ -60,6 +92,10 @@ try {
     $kategoriOptions = $pdo->query(
         'SELECT id_kategori, nama_kategori FROM kategori ORDER BY nama_kategori'
     )->fetchAll();
+
+    $lokasiOptions = $pdo->query(
+        "SELECT DISTINCT lokasi FROM barang WHERE lokasi <> '' ORDER BY lokasi"
+    )->fetchAll(PDO::FETCH_COLUMN);
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $token = is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '';
@@ -107,6 +143,7 @@ try {
         $form['stok'] = is_string($_POST['stok'] ?? null) ? trim($_POST['stok']) : '';
         $form['stok_minimum'] = is_string($_POST['stok_minimum'] ?? null) ? trim($_POST['stok_minimum']) : '';
         $form['lokasi'] = is_string($_POST['lokasi'] ?? null) ? trim($_POST['lokasi']) : '';
+
         $idKategori = filter_var($form['id_kategori'], FILTER_VALIDATE_INT);
         $stok = filter_var($form['stok'], FILTER_VALIDATE_INT);
         $stokMinimum = filter_var($form['stok_minimum'], FILTER_VALIDATE_INT);
@@ -114,27 +151,21 @@ try {
         if (
             $form['nama_barang'] === ''
             || preg_match('/^.{1,100}$/us', $form['nama_barang']) !== 1
-            || $idKategori === false
-            || $idKategori === null
-            || $idKategori < 1
+            || $idKategori === false || $idKategori === null || $idKategori < 1
             || $form['satuan'] === ''
             || preg_match('/^.{1,20}$/us', $form['satuan']) !== 1
             || $form['lokasi'] === ''
             || preg_match('/^.{1,100}$/us', $form['lokasi']) !== 1
-            || $stok === false
-            || $stok === null
-            || $stok < 0
-            || $stokMinimum === false
-            || $stokMinimum === null
-            || $stokMinimum < 0
+            || $stok === false || $stok === null || $stok < 0
+            || $stokMinimum === false || $stokMinimum === null || $stokMinimum < 0
         ) {
-            throw new RuntimeException('Lengkapi nama, kategori, satuan, stok, stok minimum, dan lokasi dengan benar. Periksa juga batas panjang setiap kolom.');
+            throw new RuntimeException('Lengkapi nama, kategori, satuan, stok, stok minimum, dan lokasi dengan benar.');
         }
 
         $statement = $pdo->prepare('SELECT id_kategori FROM kategori WHERE id_kategori = :id_kategori');
         $statement->execute(['id_kategori' => $idKategori]);
         if (!$statement->fetchColumn()) {
-            throw new RuntimeException('Kategori yang dipilih tidak ditemukan. Muat ulang halaman lalu pilih kategori yang tersedia.');
+            throw new RuntimeException('Kategori yang dipilih tidak ditemukan.');
         }
 
         if ($action === 'create') {
@@ -204,46 +235,132 @@ try {
         }
     }
 
-    $statement = $pdo->prepare($historySql);
+    // Hitung total data untuk pagination
+    $countSql = 'SELECT COUNT(*) FROM barang b INNER JOIN kategori k ON k.id_kategori = b.id_kategori' . $filterSql;
+    $countStmt = $pdo->prepare($countSql);
+    $countStmt->execute($filterParams);
+    $totalRows = (int)$countStmt->fetchColumn();
+    $totalPages = max(1, (int)ceil($totalRows / $perPage));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $perPage;
+
+    $dataSql = 'SELECT b.id_barang, b.id_kategori, b.nama_barang, k.nama_kategori,
+                       b.satuan, b.stok, b.stok_minimum, b.lokasi
+                FROM barang b
+                INNER JOIN kategori k ON k.id_kategori = b.id_kategori'
+        . $filterSql
+        . ' ORDER BY b.id_barang DESC LIMIT ' . (int)$perPage . ' OFFSET ' . (int)$offset;
+
+    $statement = $pdo->prepare($dataSql);
     $statement->execute($filterParams);
     $dataBarang = $statement->fetchAll();
 } catch (PDOException $exception) {
-    $error = 'Tidak dapat mengakses database barang. Pastikan MySQL Laragon aktif, database pblif1-ma05 tersedia, dan tabel barang sudah dibuat.';
+    $error = 'Tidak dapat mengakses database barang. Pastikan MySQL aktif dan tabel barang tersedia.';
     error_log($exception->getMessage());
     $dataBarang = [];
 } catch (RuntimeException $exception) {
     $pesan = $exception->getMessage();
     $tipePesan = 'error';
     $postAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
-    $formOpen = $formOpen || (
-        $_SERVER['REQUEST_METHOD'] === 'POST'
-        && in_array($postAction, ['create', 'update'], true)
-    );
-    if (isset($pdo)) {
-        try {
-            $statement = $pdo->prepare($historySql);
-            $statement->execute($filterParams);
-            $dataBarang = $statement->fetchAll();
-        } catch (PDOException $databaseException) {
-            $error = 'Tidak dapat memuat data barang dari database.';
-            error_log($databaseException->getMessage());
-        }
-    }
+    $formOpen = $formOpen || ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($postAction, ['create', 'update'], true));
 }
 
 function h($value)
 {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
+
+function buildBarangPageUrl(int $targetPage, array $query): string
+{
+    $query['page'] = $targetPage;
+    return 'barang.php?' . http_build_query(array_filter($query, static fn($v) => $v !== '' && $v !== 0));
+}
+
+$baseQuery = [
+    'q' => $headerSearch,
+    'nama' => $filterNama,
+    'kategori' => $filterKategori,
+    'lokasi' => $filterLokasi,
+    'status' => $filterStatus,
+];
+$startItem = $totalRows > 0 ? (($page - 1) * $perPage) + 1 : 0;
+$endItem = min($totalRows, $page * $perPage);
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Data Barang | Stok & Belanja Rumah Tangga</title>
+    <title>Data Barang | Stok &amp; Belanja Rumah Tangga</title>
     <link rel="stylesheet" href="Assets/css/styles.css?v=<?= filemtime(__DIR__ . '/Assets/css/styles.css') ?>">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
+    <style>
+        .filter-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        .filter-toolbar input[type="text"],
+        .filter-toolbar select {
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            background: #fff;
+        }
+        .filter-toolbar input[type="text"] {
+            flex: 1 1 200px;
+        }
+        .filter-toolbar .toolbar-spacer {
+            margin-left: auto;
+        }
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+        .status-aman { color: #15803d; }
+        .status-rendah { color: #b45309; }
+        .status-habis { color: #b91c1c; }
+        .table-footer-meta {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 14px;
+            font-size: 0.85rem;
+            color: #475569;
+        }
+        .pagination-links {
+            display: flex;
+            gap: 4px;
+            align-items: center;
+        }
+        .pagination-links a,
+        .pagination-links span {
+            padding: 5px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            text-decoration: none;
+            color: #1e293b;
+            background: #fff;
+        }
+        .pagination-links .active {
+            background: #1e293b;
+            color: #fff;
+            border-color: #1e293b;
+        }
+        .pagination-links .disabled {
+            opacity: 0.45;
+            pointer-events: none;
+        }
+    </style>
 </head>
 <body>
     <?php require __DIR__ . '/includes/app-header.php'; ?>
@@ -251,11 +368,11 @@ function h($value)
         <main class="content">
             <div class="page-header">
                 <h1>Data Barang</h1>
-                <div class="breadcrumb">Beranda & <span>Data Barang</span></div>
+                <div class="breadcrumb">Beranda &gt; <span>Data Barang</span></div>
             </div>
 
             <?php if ($error === '' && count($kategoriOptions) === 0): ?>
-                <p class="form-message success" role="status">Tambahkan <a href="kategori.PHP">kategori</a> terlebih dahulu sebelum membuat barang.</p>
+                <p class="form-message success" role="status">Tambahkan <a href="kategori.php">kategori</a> terlebih dahulu sebelum membuat barang.</p>
             <?php endif; ?>
             <?php if ($error !== ''): ?>
                 <p class="form-message error" role="alert"><?= h($error) ?></p>
@@ -266,7 +383,7 @@ function h($value)
 
             <dialog class="mutation-dialog" id="barang-dialog" aria-labelledby="barang-dialog-title">
                 <div class="dialog-heading">
-                    <h2 id="barang-dialog-title"><?= $formAction === 'update' ? 'Edit Data Barang' : 'Tambah Data Barang' ?></h2>
+                    <h2 id="barang-dialog-title"><?= $formAction === 'update' ? 'Ubah Barang' : 'Tambah Barang' ?></h2>
                     <button class="dialog-close" type="button" data-close-barang aria-label="Tutup popup">&times;</button>
                 </div>
                 <form class="mutation-form" method="post" action="barang.php">
@@ -274,10 +391,7 @@ function h($value)
                     <input type="hidden" name="action" value="<?= h($formAction) ?>">
                     <input type="hidden" name="id_barang" value="<?= $formId ? (int)$formId : '' ?>">
 
-                    <label class="content-field">Nama Barang *
-                        <input type="text" name="nama_barang" maxlength="100" value="<?= h($form['nama_barang']) ?>" placeholder="Contoh: Beras Pandan Wangi" required>
-                    </label>
-                    <label class="content-field">Kategori Barang *
+                    <label class="content-field">Kategori *
                         <select name="id_kategori" required>
                             <option value="">Pilih kategori</option>
                             <?php foreach ($kategoriOptions as $kategoriOption): ?>
@@ -287,20 +401,23 @@ function h($value)
                             <?php endforeach; ?>
                         </select>
                     </label>
-                    <label class="content-field">Satuan *
-                        <input type="text" name="satuan" maxlength="20" value="<?= h($form['satuan']) ?>" placeholder="Contoh: kg, pcs" required>
+                    <label class="content-field">Nama Barang *
+                        <input type="text" name="nama_barang" maxlength="100" value="<?= h($form['nama_barang']) ?>" placeholder="Contoh: Beras" required>
                     </label>
-                    <label class="content-field">Stok *
+                    <label class="content-field">Satuan *
+                        <input type="text" name="satuan" maxlength="20" value="<?= h($form['satuan']) ?>" placeholder="kg / liter / pcs / botol" required>
+                    </label>
+                    <label class="content-field">Stok Saat Ini *
                         <input type="number" name="stok" min="0" value="<?= h($form['stok']) ?>" required>
                     </label>
                     <label class="content-field">Stok Minimum *
                         <input type="number" name="stok_minimum" min="0" value="<?= h($form['stok_minimum']) ?>" required>
                     </label>
-                    <label class="content-field">Lokasi *
-                        <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']) ?>" placeholder="Contoh: Rak Dapur" required>
+                    <label class="content-field">Lokasi Penyimpanan *
+                        <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']) ?>" placeholder="Contoh: Dapur - Rak 1" required>
                     </label>
                     <div class="mutation-actions">
-                        <button class="mutation-save-button" type="submit"><?= $formAction === 'update' ? 'Simpan Perubahan' : 'Simpan Data Barang' ?></button>
+                        <button class="mutation-save-button" type="submit">Simpan</button>
                         <button class="secondary-button" type="button" data-close-barang>Batal</button>
                     </div>
                 </form>
@@ -322,34 +439,85 @@ function h($value)
             </dialog>
 
             <section class="history-panel" aria-labelledby="history-title">
-                <div class="history-heading">
-                    <h2 id="history-title">Data Barang</h2>
-                    <button class="mutation-save-button" type="button" id="open-create-dialog">+ Tambah Data Barang</button>
-                </div>
+                <form class="filter-toolbar" method="get" action="barang.php">
+                    <input type="text" name="nama" value="<?= h($filterNama) ?>" placeholder="Cari nama barang...">
+
+                    <select name="kategori" aria-label="Filter Kategori">
+                        <option value="0">Semua Kategori</option>
+                        <?php foreach ($kategoriOptions as $kat): ?>
+                            <option value="<?= (int)$kat['id_kategori'] ?>" <?= $filterKategori === (int)$kat['id_kategori'] ? 'selected' : '' ?>>
+                                <?= h($kat['nama_kategori']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+
+                    <select name="lokasi" aria-label="Filter Lokasi">
+                        <option value="">Semua Lokasi</option>
+                        <?php foreach ($lokasiOptions as $lok): ?>
+                            <option value="<?= h($lok) ?>" <?= $filterLokasi === $lok ? 'selected' : '' ?>>
+                                <?= h($lok) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+
+                    <select name="status" aria-label="Filter Status">
+                        <option value="">Semua Status</option>
+                        <option value="aman" <?= $filterStatus === 'aman' ? 'selected' : '' ?>>+ Aman</option>
+                        <option value="rendah" <?= $filterStatus === 'rendah' ? 'selected' : '' ?>>&#9650; Rendah</option>
+                        <option value="habis" <?= $filterStatus === 'habis' ? 'selected' : '' ?>>&#10005; Habis</option>
+                    </select>
+
+                    <button class="secondary-button" type="submit">Filter</button>
+
+                    <button class="mutation-save-button toolbar-spacer" type="button" id="open-create-dialog">+ Tambah Barang</button>
+                </form>
+
                 <div class="table-wrap">
                     <table class="history-table">
                         <thead>
                             <tr>
-                                <th scope="col">NO</th>
-                                <th scope="col">NAMA BARANG</th>
-                                <th scope="col">KATEGORI</th>
-                                <th scope="col">SATUAN</th>
-                                <th scope="col">STOK</th>
-                                <th scope="col">STOK MINIMUM</th>
-                                <th scope="col">LOKASI</th>
-                                <th scope="col">AKSI</th>
+                                <th scope="col">No</th>
+                                <th scope="col">Nama Barang</th>
+                                <th scope="col">Kategori</th>
+                                <th scope="col">Satuan</th>
+                                <th scope="col">Stok</th>
+                                <th scope="col">Stok Min</th>
+                                <th scope="col">Lokasi</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Perlu Dibeli</th>
+                                <th scope="col">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($dataBarang as $index => $barang): ?>
+                                <?php
+                                $stokVal = (int)$barang['stok'];
+                                $minVal = (int)$barang['stok_minimum'];
+                                $perluDibeli = $stokVal <= $minVal;
+
+                                if ($stokVal <= 0) {
+                                    $statusText = '&#10005; Habis';
+                                    $statusClass = 'status-habis';
+                                } elseif ($stokVal <= $minVal) {
+                                    $statusText = '&#9650; Rendah';
+                                    $statusClass = 'status-rendah';
+                                } else {
+                                    $statusText = '+ Aman';
+                                    $statusClass = 'status-aman';
+                                }
+                                ?>
                                 <tr>
-                                    <td><?= $index + 1 ?></td>
+                                    <td><?= $startItem + $index ?></td>
                                     <td><?= h($barang['nama_barang']) ?></td>
                                     <td><?= h($barang['nama_kategori']) ?></td>
                                     <td><?= h($barang['satuan']) ?></td>
-                                    <td><?= (int)$barang['stok'] ?></td>
-                                    <td><?= (int)$barang['stok_minimum'] ?></td>
+                                    <td><?= $stokVal ?></td>
+                                    <td><?= $minVal ?></td>
                                     <td><?= h($barang['lokasi']) ?></td>
+                                    <td><span class="status-badge <?= $statusClass ?>"><?= $statusText ?></span></td>
+                                    <td style="text-align:center;">
+                                        <input type="checkbox" <?= $perluDibeli ? 'checked' : '' ?> disabled aria-label="Perlu dibeli">
+                                    </td>
                                     <td>
                                         <div class="history-actions">
                                             <button class="table-button" type="button"
@@ -358,8 +526,8 @@ function h($value)
                                                 data-id-kategori="<?= (int)$barang['id_kategori'] ?>"
                                                 data-nama-barang="<?= h($barang['nama_barang']) ?>"
                                                 data-satuan="<?= h($barang['satuan']) ?>"
-                                                data-stok="<?= (int)$barang['stok'] ?>"
-                                                data-stok-minimum="<?= (int)$barang['stok_minimum'] ?>"
+                                                data-stok="<?= $stokVal ?>"
+                                                data-stok-minimum="<?= $minVal ?>"
                                                 data-lokasi="<?= h($barang['lokasi']) ?>"
                                                 >Edit</button>
                                             <button class="table-button" type="button"
@@ -371,12 +539,29 @@ function h($value)
                                 </tr>
                             <?php endforeach; ?>
                             <?php if (!$error && count($dataBarang) === 0): ?>
-                                <tr><td class="empty-history" colspan="8">
-                                    <?= $searchQuery !== '' ? 'Tidak ada barang yang sesuai dengan pencarian.' : 'Belum ada data barang.' ?>
+                                <tr><td class="empty-history" colspan="10">
+                                    <?= count($whereClauses) > 0 ? 'Tidak ada barang yang sesuai dengan filter/pencarian.' : 'Belum ada data barang.' ?>
                                 </td></tr>
                             <?php endif; ?>
                         </tbody>
                     </table>
+                </div>
+
+                <div class="table-footer-meta">
+                    <div>
+                        <p style="margin:0 0 4px;">Indikator: <strong>+ Aman</strong> (stok &gt; minimum) &nbsp; <strong>&#9650; Rendah</strong> (stok &le; minimum) &nbsp; <strong>&#10005; Habis</strong> (stok = 0)</p>
+                        <p style="margin:0;">Menampilkan <?= $startItem ?>-<?= $endItem ?> dari <?= $totalRows ?> barang</p>
+                    </div>
+
+                    <?php if ($totalPages > 1): ?>
+                        <nav class="pagination-links" aria-label="Navigasi halaman">
+                            <a class="<?= $page <= 1 ? 'disabled' : '' ?>" href="<?= h(buildBarangPageUrl(max(1, $page - 1), $baseQuery)) ?>">&lt;</a>
+                            <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+                                <a class="<?= $p === $page ? 'active' : '' ?>" href="<?= h(buildBarangPageUrl($p, $baseQuery)) ?>"><?= $p ?></a>
+                            <?php endfor; ?>
+                            <a class="<?= $page >= $totalPages ? 'disabled' : '' ?>" href="<?= h(buildBarangPageUrl(min($totalPages, $page + 1), $baseQuery)) ?>">&gt;</a>
+                        </nav>
+                    <?php endif; ?>
                 </div>
             </section>
         </main>
@@ -398,9 +583,7 @@ function h($value)
             fields.namedItem('stok_minimum').value = data ? data.stokMinimum : '0';
             fields.namedItem('lokasi').value = data ? data.lokasi : '';
             document.getElementById('barang-dialog-title').textContent =
-                mode === 'update' ? 'Edit Data Barang' : 'Tambah Data Barang';
-            barangForm.querySelector('[type="submit"]').textContent =
-                mode === 'update' ? 'Simpan Perubahan' : 'Simpan Data Barang';
+                mode === 'update' ? 'Ubah Barang' : 'Tambah Barang';
             barangDialog.showModal();
         }
 
