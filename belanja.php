@@ -149,6 +149,12 @@ foreach ($daftarBelanja as $row) {
         <?php endif; ?>
 
         <section class="history-panel" aria-labelledby="belanja-title">
+            <h2 id="belanja-title">Barang yang Perlu Dibeli</h2>
+            <p class="belanja-summary">
+                Total <strong><?= $totalItem ?></strong> barang perlu dibeli,
+                <strong><?= $totalHabis ?></strong> di antaranya sudah habis.
+            </p>
+
             <form class="filter-toolbar" method="get">
                 <?php if ($headerSearch !== ''): ?>
                     <input type="hidden" name="q" value="<?= h($headerSearch) ?>">
@@ -175,13 +181,8 @@ foreach ($daftarBelanja as $row) {
                 </select>
 
                 <button class="secondary-button" type="submit">Filter</button>
+                <a class="secondary-button" href="belanja.php">Hapus Filter</a>
             </form>
-
-            <h2 id="belanja-title">Barang yang Perlu Dibeli</h2>
-            <p class="belanja-summary">
-                Total <strong><?= $totalItem ?></strong> barang perlu dibeli,
-                <strong><?= $totalHabis ?></strong> di antaranya sudah habis.
-            </p>
 
             <div class="table-wrap">
                 <table class="history-table">

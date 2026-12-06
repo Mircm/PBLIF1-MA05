@@ -137,15 +137,22 @@ try {
         $formAction = $action;
         $formId = ($action === 'update' && $id !== false && $id !== null && $id > 0) ? $id : null;
         $formOpen = true;
+
+        // Stok hanya ditampilkan (read-only), nilainya selalu diambil dari database.
+        if ($formId !== null) {
+            $statement = $pdo->prepare('SELECT stok FROM barang WHERE id_barang = :id_barang');
+            $statement->execute(['id_barang' => $formId]);
+            $stokTampil = $statement->fetchColumn();
+            $form['stok'] = $stokTampil !== false ? (string)$stokTampil : '0';
+        }
+
         $form['nama_barang'] = is_string($_POST['nama_barang'] ?? null) ? trim($_POST['nama_barang']) : '';
         $form['id_kategori'] = is_string($_POST['id_kategori'] ?? null) ? $_POST['id_kategori'] : '';
         $form['satuan'] = is_string($_POST['satuan'] ?? null) ? trim($_POST['satuan']) : '';
-        $form['stok'] = is_string($_POST['stok'] ?? null) ? trim($_POST['stok']) : '';
         $form['stok_minimum'] = is_string($_POST['stok_minimum'] ?? null) ? trim($_POST['stok_minimum']) : '';
         $form['lokasi'] = is_string($_POST['lokasi'] ?? null) ? trim($_POST['lokasi']) : '';
 
         $idKategori = filter_var($form['id_kategori'], FILTER_VALIDATE_INT);
-        $stok = filter_var($form['stok'], FILTER_VALIDATE_INT);
         $stokMinimum = filter_var($form['stok_minimum'], FILTER_VALIDATE_INT);
 
         if (
@@ -156,10 +163,9 @@ try {
             || preg_match('/^.{1,20}$/us', $form['satuan']) !== 1
             || $form['lokasi'] === ''
             || preg_match('/^.{1,100}$/us', $form['lokasi']) !== 1
-            || $stok === false || $stok === null || $stok < 0
             || $stokMinimum === false || $stokMinimum === null || $stokMinimum < 0
         ) {
-            throw new RuntimeException('Lengkapi nama, kategori, satuan, stok, stok minimum, dan lokasi dengan benar.');
+            throw new RuntimeException('Lengkapi nama, kategori, satuan, stok minimum, dan lokasi dengan benar.');
         }
 
         $statement = $pdo->prepare('SELECT id_kategori FROM kategori WHERE id_kategori = :id_kategori');
@@ -169,15 +175,15 @@ try {
         }
 
         if ($action === 'create') {
+            // Stok barang baru selalu mulai dari 0, lalu bertambah lewat Mutasi Stok.
             $statement = $pdo->prepare(
                 'INSERT INTO barang (id_kategori, nama_barang, satuan, stok, stok_minimum, lokasi)
-                 VALUES (:id_kategori, :nama_barang, :satuan, :stok, :stok_minimum, :lokasi)'
+                 VALUES (:id_kategori, :nama_barang, :satuan, 0, :stok_minimum, :lokasi)'
             );
             $statement->execute([
                 'id_kategori' => $idKategori,
                 'nama_barang' => $form['nama_barang'],
                 'satuan' => $form['satuan'],
-                'stok' => $stok,
                 'stok_minimum' => $stokMinimum,
                 'lokasi' => $form['lokasi'],
             ]);
@@ -187,10 +193,11 @@ try {
                 throw new RuntimeException('Data barang yang akan diubah tidak valid.');
             }
 
+            // Kolom stok sengaja tidak diubah di sini agar riwayat mutasi tetap jadi acuan.
             $statement = $pdo->prepare(
                 'UPDATE barang
                  SET id_kategori = :id_kategori, nama_barang = :nama_barang,
-                     satuan = :satuan, stok = :stok, stok_minimum = :stok_minimum,
+                     satuan = :satuan, stok_minimum = :stok_minimum,
                      lokasi = :lokasi
                  WHERE id_barang = :id_barang'
             );
@@ -198,7 +205,6 @@ try {
                 'id_kategori' => $idKategori,
                 'nama_barang' => $form['nama_barang'],
                 'satuan' => $form['satuan'],
-                'stok' => $stok,
                 'stok_minimum' => $stokMinimum,
                 'lokasi' => $form['lokasi'],
                 'id_barang' => $id,
@@ -407,8 +413,10 @@ $endItem = min($totalRows, $page * $perPage);
                     <label class="content-field">Satuan *
                         <input type="text" name="satuan" maxlength="20" value="<?= h($form['satuan']) ?>" placeholder="kg / liter / pcs / botol" required>
                     </label>
-                    <label class="content-field">Stok Saat Ini *
-                        <input type="number" name="stok" min="0" value="<?= h($form['stok']) ?>" required>
+                    <label class="content-field">Stok Saat Ini
+                        <input type="number" id="barang-stok" value="<?= h($form['stok']) ?>"
+                            readonly aria-describedby="stok-hint">
+                        <span class="field-hint" id="stok-hint">Stok hanya berubah lewat halaman Mutasi Stok.</span>
                     </label>
                     <label class="content-field">Stok Minimum *
                         <input type="number" name="stok_minimum" min="0" value="<?= h($form['stok_minimum']) ?>" required>
@@ -579,7 +587,7 @@ $endItem = min($totalRows, $page * $perPage);
             fields.namedItem('nama_barang').value = data ? data.namaBarang : '';
             fields.namedItem('id_kategori').value = data ? data.idKategori : '';
             fields.namedItem('satuan').value = data ? data.satuan : '';
-            fields.namedItem('stok').value = data ? data.stok : '0';
+            document.getElementById('barang-stok').value = data ? data.stok : '0';
             fields.namedItem('stok_minimum').value = data ? data.stokMinimum : '0';
             fields.namedItem('lokasi').value = data ? data.lokasi : '';
             document.getElementById('barang-dialog-title').textContent =
