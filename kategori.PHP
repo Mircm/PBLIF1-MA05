@@ -25,17 +25,17 @@ $page = max(1, (int)(filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1))
 $totalRows = 0;
 $totalPages = 1;
 
-$formAction = 'create';
-$formId = null;
+// Mode Tampilan: apakah sedang membuka form tambah/ubah atau tabel data
+$actionParam = is_string($_GET['action'] ?? null) ? $_GET['action'] : '';
+$editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
+$editMode = $editId !== null && $editId !== false && $editId > 0;
+$isFormView = ($actionParam === 'create' || $editMode);
+
+$formAction = $editMode ? 'update' : 'create';
+$formId = $editMode ? $editId : null;
 $namaKategoriInput = '';
 $dataKategori = [];
 $error = '';
-
-$editId = filter_input(INPUT_GET, 'edit', FILTER_VALIDATE_INT);
-if ($editId !== null && $editId !== false && $editId > 0) {
-    $formAction = 'update';
-    $formId = $editId;
-}
 
 try {
     $pdo = getDatabaseConnection();
@@ -80,6 +80,7 @@ try {
 
         $formAction = $action;
         $formId = ($action === 'update' && $id) ? $id : null;
+        $isFormView = true;
         $namaKategoriInput = is_string($_POST['nama_kategori'] ?? null) ? trim($_POST['nama_kategori']) : '';
 
         // Validasi sesuai basis data VARCHAR(50)
@@ -121,52 +122,56 @@ try {
         exit;
     }
 
-    if ($formAction === 'update' && $formId !== null) {
+    if ($editMode) {
         $stmtEdit = $pdo->prepare('SELECT id_kategori, nama_kategori FROM kategori WHERE id_kategori = :id');
-        $stmtEdit->execute(['id' => $formId]);
+        $stmtEdit->execute(['id' => $editId]);
         $rowEdit = $stmtEdit->fetch();
         if ($rowEdit) {
             $namaKategoriInput = $rowEdit['nama_kategori'];
         } else {
-            $formAction = 'create';
-            $formId = null;
+            $editMode = false;
+            $isFormView = false;
             $pesan = 'Kategori yang dipilih tidak ditemukan.';
             $tipePesan = 'error';
         }
     }
 
-    // Filter pencarian kategori
-    $whereSql = '';
-    $params = [];
-    if ($searchKategori !== '') {
-        $whereSql = ' WHERE k.nama_kategori LIKE :q';
-        $params['q'] = '%' . $searchKategori . '%';
+    if (!$isFormView) {
+        // Filter pencarian kategori
+        $whereSql = '';
+        $params = [];
+        if ($searchKategori !== '') {
+            $whereSql = ' WHERE k.nama_kategori LIKE :q';
+            $params['q'] = '%' . $searchKategori . '%';
+        }
+
+        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM kategori k' . $whereSql);
+        $countStmt->execute($params);
+        $totalRows = (int)$countStmt->fetchColumn();
+        $totalPages = max(1, (int)ceil($totalRows / $perPage));
+        $page = min($page, $totalPages);
+        $offset = ($page - 1) * $perPage;
+
+        $sql = 'SELECT k.id_kategori, k.nama_kategori, COUNT(b.id_barang) AS jumlah_barang
+                FROM kategori k
+                LEFT JOIN barang b ON b.id_kategori = k.id_kategori'
+            . $whereSql
+            . ' GROUP BY k.id_kategori, k.nama_kategori
+                ORDER BY k.id_kategori ASC
+                LIMIT ' . (int)$perPage . ' OFFSET ' . (int)$offset;
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $dataKategori = $stmt->fetchAll();
     }
-
-    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM kategori k' . $whereSql);
-    $countStmt->execute($params);
-    $totalRows = (int)$countStmt->fetchColumn();
-    $totalPages = max(1, (int)ceil($totalRows / $perPage));
-    $page = min($page, $totalPages);
-    $offset = ($page - 1) * $perPage;
-
-    $sql = 'SELECT k.id_kategori, k.nama_kategori, COUNT(b.id_barang) AS jumlah_barang
-            FROM kategori k
-            LEFT JOIN barang b ON b.id_kategori = k.id_kategori'
-        . $whereSql
-        . ' GROUP BY k.id_kategori, k.nama_kategori
-            ORDER BY k.id_kategori ASC
-            LIMIT ' . (int)$perPage . ' OFFSET ' . (int)$offset;
-
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    $dataKategori = $stmt->fetchAll();
 } catch (PDOException $exception) {
     $error = 'Tidak dapat mengakses database kategori.';
     error_log($exception->getMessage());
 } catch (RuntimeException $exception) {
     $pesan = $exception->getMessage();
     $tipePesan = 'error';
+    $postAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    $isFormView = $isFormView || ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($postAction, ['create', 'update'], true));
 }
 
 function h($value)
@@ -191,21 +196,10 @@ $endItem = min($totalRows, $page * $perPage);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kategori Barang | Stok &amp; Belanja Rumah Tangga</title>
+    <title><?= $isFormView ? ($editMode ? 'Ubah Kategori' : 'Tambah Kategori') : 'Kategori Barang' ?> | Stok &amp; Belanja Rumah Tangga</title>
     <link rel="stylesheet" href="Assets/css/styles.css?v=<?= filemtime(__DIR__ . '/Assets/css/styles.css') ?>">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
     <style>
-        .kategori-layout {
-            display: grid;
-            grid-template-columns: 1.6fr 1fr;
-            gap: 20px;
-            align-items: start;
-        }
-        @media (max-width: 900px) {
-            .kategori-layout {
-                grid-template-columns: 1fr;
-            }
-        }
         .kategori-toolbar {
             display: flex;
             flex-wrap: wrap;
@@ -237,36 +231,11 @@ $endItem = min($totalRows, $page * $perPage);
             align-items: center;
             margin-left: auto;
         }
-        .kategori-form-card {
-            background: #fff;
-            border: 1px solid #cbd5e1;
-            border-radius: 12px;
-            padding: 18px;
-        }
-        .kategori-form-card h2 {
-            margin-top: 0;
-            font-size: 1.05rem;
-        }
         .field-hint {
             display: block;
             margin-top: 4px;
             font-size: 0.78rem;
             color: #64748b;
-        }
-        .kategori-note-box {
-            margin: 16px 0;
-            padding: 14px;
-            border: 1px dashed #94a3b8;
-            border-radius: 8px;
-            background: #f8fafc;
-            text-align: center;
-            font-size: 0.85rem;
-            color: #475569;
-        }
-        .kategori-form-actions {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 10px;
         }
         .table-footer-meta {
             display: flex;
@@ -297,26 +266,118 @@ $endItem = min($totalRows, $page * $perPage);
             opacity: 0.45;
             pointer-events: none;
         }
+
+        /* Wireframe Form Layout Styling */
+        .form-layout-grid {
+            display: grid;
+            grid-template-columns: 1fr 280px;
+            gap: 24px;
+            align-items: start;
+        }
+        @media (max-width: 900px) {
+            .form-layout-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .form-card {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 24px;
+        }
+        .info-card {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .info-card h3 {
+            margin-top: 0;
+            font-size: 1rem;
+            color: #1e293b;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+        }
+        .info-card ul {
+            margin: 0;
+            padding-left: 18px;
+            font-size: 0.85rem;
+            color: #475569;
+            line-height: 1.5;
+        }
+        .info-card li {
+            margin-bottom: 8px;
+        }
+        .form-actions-bar {
+            display: flex;
+            gap: 12px;
+            margin-top: 24px;
+            border-top: 1px solid #e2e8f0;
+            padding-top: 16px;
+        }
     </style>
 </head>
 <body>
     <?php require __DIR__ . '/includes/app-header.php'; ?>
 
         <main class="content">
-            <div class="page-header">
-                <h1>Kategori Barang</h1>
-                <div class="breadcrumb">Beranda &gt; <span>Kategori</span></div>
-            </div>
+            <?php if ($isFormView): ?>
+                <div class="page-header">
+                    <h1><?= $editMode ? 'Ubah Kategori' : 'Tambah Kategori' ?></h1>
+                    <div class="breadcrumb">Beranda &gt; Kategori &gt; <span><?= $editMode ? 'Ubah Kategori' : 'Tambah Kategori' ?></span></div>
+                </div>
 
-            <?php if ($error !== ''): ?>
-                <p class="form-message error" role="alert"><?= h($error) ?></p>
-            <?php endif; ?>
-            <?php if ($pesan !== ''): ?>
-                <p class="form-message <?= h($tipePesan) ?>" role="status"><?= h($pesan) ?></p>
-            <?php endif; ?>
+                <?php if ($pesan !== ''): ?>
+                    <p class="form-message <?= h($tipePesan) ?>" role="status"><?= h($pesan) ?></p>
+                <?php endif; ?>
 
-            <div class="kategori-layout">
-                <!-- Kolom Kiri: Tabel Kategori -->
+                <div class="form-layout-grid">
+                    <div class="form-card">
+                        <form method="post" action="kategori.php<?= $editMode ? '?edit=' . $editId : '' ?>">
+                            <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                            <input type="hidden" name="action" value="<?= h($formAction) ?>">
+                            <input type="hidden" name="id_kategori" value="<?= $formId ? (int)$formId : '' ?>">
+
+                            <label class="content-field">Nama Kategori *
+                                <input type="text" name="nama_kategori" maxlength="50"
+                                       value="<?= h($namaKategoriInput) ?>"
+                                       placeholder="Contoh: Bahan Pokok" required>
+                                <small class="field-hint">Maksimal 50 karakter</small>
+                            </label>
+
+                            <div class="form-actions-bar">
+                                <button class="mutation-save-button" type="submit">Simpan</button>
+                                <a class="secondary-button" href="kategori.php" style="text-decoration:none; display:inline-flex; align-items:center; justify-content:center;">Batal</a>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="info-card">
+                        <h3>Ketentuan Pengisian</h3>
+                        <ul>
+                            <li>Tanda * wajib diisi.</li>
+                            <li>Kategori yang masih dipakai barang tidak dapat dihapus.</li>
+                            <li>Nama kategori bersifat unik dan tidak boleh sama persis.</li>
+                            <li>Setelah Simpan, data akan langsung diperbarui dalam tabel utama.</li>
+                        </ul>
+                    </div>
+                </div>
+
+            <?php else: ?>
+
+                <div class="page-header">
+                    <h1>Kategori Barang</h1>
+                    <div class="breadcrumb">Beranda &gt; <span>Kategori</span></div>
+                </div>
+
+                <?php if ($error !== ''): ?>
+                    <p class="form-message error" role="alert"><?= h($error) ?></p>
+                <?php endif; ?>
+                <?php if ($pesan !== ''): ?>
+                    <p class="form-message <?= h($tipePesan) ?>" role="status"><?= h($pesan) ?></p>
+                <?php endif; ?>
+
                 <section class="history-panel" aria-labelledby="kategori-list-title">
                     <form class="kategori-toolbar" method="get" action="kategori.php">
                         <div class="filter-group">
@@ -325,7 +386,7 @@ $endItem = min($totalRows, $page * $perPage);
                         </div>
                         <div class="filter-actions">
                             <button class="secondary-button" type="submit">Cari</button>
-                            <button class="mutation-save-button btn-tambah" type="button" id="reset-kategori-form">+ Tambah</button>
+                            <a class="mutation-save-button btn-tambah" href="kategori.php?action=create" style="text-decoration:none; display:inline-flex; align-items:center;">+ Tambah</a>
                         </div>
                     </form>
 
@@ -347,10 +408,7 @@ $endItem = min($totalRows, $page * $perPage);
                                         <td style="text-align:center;"><?= (int)$kat['jumlah_barang'] ?></td>
                                         <td>
                                             <div class="history-actions">
-                                                <button class="table-button" type="button"
-                                                    data-edit-kategori
-                                                    data-id="<?= (int)$kat['id_kategori'] ?>"
-                                                    data-nama="<?= h($kat['nama_kategori']) ?>">Edit</button>
+                                                <a class="table-button" href="kategori.php?edit=<?= (int)$kat['id_kategori'] ?>" style="text-decoration:none; display:inline-flex; align-items:center;">Edit</a>
                                                 <button class="table-button" type="button"
                                                     data-delete-kategori
                                                     data-id="<?= (int)$kat['id_kategori'] ?>"
@@ -385,96 +443,50 @@ $endItem = min($totalRows, $page * $perPage);
                     </div>
                 </section>
 
-                <!-- Kolom Kanan: Form Tambah / Ubah Kategori -->
-                <aside class="kategori-form-card" aria-labelledby="kategori-form-title">
-                    <h2 id="kategori-form-title">Form Tambah / Ubah Kategori</h2>
-                    <form method="post" action="kategori.php" id="kategori-form">
+                <!-- Dialog Konfirmasi Hapus Kategori -->
+                <dialog class="mutation-dialog delete-dialog" id="delete-kategori-dialog" aria-labelledby="delete-kat-title">
+                    <div class="dialog-heading">
+                        <h2 id="delete-kat-title">Hapus Kategori</h2>
+                        <button class="dialog-close" type="button" data-close-del-kat aria-label="Tutup popup">&times;</button>
+                    </div>
+                    <p id="delete-kat-message">Yakin ingin menghapus kategori ini?</p>
+                    <form method="post" action="kategori.php" class="dialog-actions">
                         <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                        <input type="hidden" name="action" id="kategori-action" value="<?= h($formAction) ?>">
-                        <input type="hidden" name="id_kategori" id="kategori-id" value="<?= $formId ? (int)$formId : '' ?>">
-
-                        <label class="content-field">Nama Kategori *
-                            <input type="text" name="nama_kategori" id="kategori-nama" maxlength="50"
-                                   value="<?= h($namaKategoriInput) ?>"
-                                   placeholder="Contoh: Bahan Pokok" required>
-                            <small class="field-hint">Maksimal 50 karakter</small>
-                        </label>
-
-                        <div class="kategori-note-box">
-                            Kategori yang masih dipakai barang tidak dapat dihapus.
-                        </div>
-
-                        <div class="kategori-form-actions">
-                            <button class="mutation-save-button" type="submit">Simpan</button>
-                            <button class="secondary-button" type="button" id="cancel-kategori-form">Batal</button>
-                        </div>
+                        <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="id_kategori" id="delete-kat-id" value="">
+                        <button class="delete-confirm-button" type="submit">Ya, Hapus</button>
+                        <button class="secondary-button" type="button" data-close-del-kat>Batal</button>
                     </form>
-                </aside>
-            </div>
-
-            <!-- Dialog Konfirmasi Hapus Kategori -->
-            <dialog class="mutation-dialog delete-dialog" id="delete-kategori-dialog" aria-labelledby="delete-kat-title">
-                <div class="dialog-heading">
-                    <h2 id="delete-kat-title">Hapus Kategori</h2>
-                    <button class="dialog-close" type="button" data-close-del-kat aria-label="Tutup popup">&times;</button>
-                </div>
-                <p id="delete-kat-message">Yakin ingin menghapus kategori ini?</p>
-                <form method="post" action="kategori.php" class="dialog-actions">
-                    <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                    <input type="hidden" name="action" value="delete">
-                    <input type="hidden" name="id_kategori" id="delete-kat-id" value="">
-                    <button class="delete-confirm-button" type="submit">Ya, Hapus</button>
-                    <button class="secondary-button" type="button" data-close-del-kat>Batal</button>
-                </form>
-            </dialog>
+                </dialog>
+            <?php endif; ?>
         </main>
     </div>
 
     <script>
-        const actionInput = document.getElementById('kategori-action');
-        const idInput = document.getElementById('kategori-id');
-        const namaInput = document.getElementById('kategori-nama');
         const deleteKatDialog = document.getElementById('delete-kategori-dialog');
 
-        function resetFormToCreate() {
-            actionInput.value = 'create';
-            idInput.value = '';
-            namaInput.value = '';
-            namaInput.focus();
+        if (deleteKatDialog) {
+            document.querySelectorAll('[data-delete-kategori]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    document.getElementById('delete-kat-id').value = button.dataset.id;
+                    document.getElementById('delete-kat-message').textContent =
+                        'Hapus kategori "' + button.dataset.nama + '"?';
+                    deleteKatDialog.showModal();
+                });
+            });
+
+            document.querySelectorAll('[data-close-del-kat]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    deleteKatDialog.close();
+                });
+            });
+
+            deleteKatDialog.addEventListener('click', function (event) {
+                if (event.target === deleteKatDialog) {
+                    deleteKatDialog.close();
+                }
+            });
         }
-
-        document.getElementById('reset-kategori-form').addEventListener('click', resetFormToCreate);
-        document.getElementById('cancel-kategori-form').addEventListener('click', resetFormToCreate);
-
-        document.querySelectorAll('[data-edit-kategori]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                actionInput.value = 'update';
-                idInput.value = button.dataset.id;
-                namaInput.value = button.dataset.nama;
-                namaInput.focus();
-            });
-        });
-
-        document.querySelectorAll('[data-delete-kategori]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                document.getElementById('delete-kat-id').value = button.dataset.id;
-                document.getElementById('delete-kat-message').textContent =
-                    'Hapus kategori "' + button.dataset.nama + '"?';
-                deleteKatDialog.showModal();
-            });
-        });
-
-        document.querySelectorAll('[data-close-del-kat]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                deleteKatDialog.close();
-            });
-        });
-
-        deleteKatDialog.addEventListener('click', function (event) {
-            if (event.target === deleteKatDialog) {
-                deleteKatDialog.close();
-            }
-        });
     </script>
 </body>
 </html>
