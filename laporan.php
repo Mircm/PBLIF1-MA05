@@ -8,16 +8,18 @@ if (empty($_SESSION['user_id'])) {
 }
 
 require __DIR__ . '/db.php';
+require __DIR__ . '/includes/laporan-data.php';
 
 $namaPengguna = $_SESSION['current_user'] ?? 'Pengguna';
 $activePage = 'laporan';
 
 // Pencarian header dan filter laporan.
-$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$filterKategori = filter_input(INPUT_GET, 'kategori', FILTER_VALIDATE_INT);
-$filterKategori = $filterKategori !== false && $filterKategori !== null && $filterKategori > 0 ? $filterKategori : 0;
-$tanggalMulai = is_string($_GET['tanggal_mulai'] ?? null) ? $_GET['tanggal_mulai'] : '';
-$tanggalSelesai = is_string($_GET['tanggal_selesai'] ?? null) ? $_GET['tanggal_selesai'] : '';
+$filter = filterLaporan($_GET);
+$searchQuery = $filter['q'];
+$filterKategori = $filter['kategori'];
+$tanggalMulai = $filter['mulai'];
+$tanggalSelesai = $filter['selesai'];
+$filterError = $filter['error'];
 
 $headerSearchAction = 'laporan.php';
 $headerSearchQuery = $searchQuery;
@@ -27,24 +29,13 @@ $headerSearchParams = [
     'tanggal_mulai' => $tanggalMulai,
     'tanggal_selesai' => $tanggalSelesai,
 ];
-
-$isValidDate = static function (string $date): bool {
-    $parsedDate = DateTime::createFromFormat('!Y-m-d', $date);
-    return $parsedDate !== false && $parsedDate->format('Y-m-d') === $date;
-};
-
-$filterError = '';
-foreach (['tanggalMulai', 'tanggalSelesai'] as $dateFilter) {
-    if ($$dateFilter !== '' && !$isValidDate($$dateFilter)) {
-        $filterError = 'Format tanggal filter tidak valid.';
-        $$dateFilter = '';
-    }
-}
-if ($tanggalMulai !== '' && $tanggalSelesai !== '' && $tanggalMulai > $tanggalSelesai) {
-    $filterError = 'Tanggal mulai tidak boleh melewati tanggal selesai.';
-    $tanggalMulai = '';
-    $tanggalSelesai = '';
-}
+// Tautan export membawa filter yang sedang aktif.
+$exportQuery = http_build_query([
+    'q' => $searchQuery,
+    'kategori' => $filterKategori,
+    'tanggal_mulai' => $tanggalMulai,
+    'tanggal_selesai' => $tanggalSelesai,
+], '', '&', PHP_QUERY_RFC3986);
 
 $kategoriOptions = [];
 $laporan = [];
@@ -54,6 +45,8 @@ $total = [
     'keluar' => 0,
     'stok_akhir' => 0,
 ];
+$hampirHabis = ['baris' => [], 'jumlah' => 0, 'kekurangan' => 0];
+$riwayat = ['baris' => [], 'total' => ['jumlah' => 0, 'masuk' => 0, 'keluar' => 0]];
 $error = '';
 
 try {
@@ -63,60 +56,17 @@ try {
         'SELECT id_kategori, nama_kategori FROM kategori ORDER BY nama_kategori'
     )->fetchAll();
 
-    // Mutasi dibatasi periode lewat kondisi join agar barang tanpa mutasi tetap tampil.
-    $joinConditions = ['m.id_barang = b.id_barang'];
-    $params = [];
-    if ($tanggalMulai !== '') {
-        $joinConditions[] = 'm.tanggal >= :tanggal_mulai';
-        $params['tanggal_mulai'] = $tanggalMulai;
-    }
-    if ($tanggalSelesai !== '') {
-        $joinConditions[] = 'm.tanggal <= :tanggal_selesai';
-        $params['tanggal_selesai'] = $tanggalSelesai;
-    }
-
-    $whereClauses = [];
-    if ($searchQuery !== '') {
-        $whereClauses[] = 'b.nama_barang LIKE :search_barang';
-        $params['search_barang'] = '%' . $searchQuery . '%';
-    }
-    if ($filterKategori > 0) {
-        $whereClauses[] = 'b.id_kategori = :id_kategori';
-        $params['id_kategori'] = $filterKategori;
-    }
-    $whereSql = $whereClauses === [] ? '' : ' WHERE ' . implode(' AND ', $whereClauses);
-
-    // Stok akhir memakai stok terkini; stok awal dihitung mundur dari mutasi periode ini.
-    $reportSql = 'SELECT b.id_barang, b.nama_barang, b.satuan, b.stok, b.stok_minimum, k.nama_kategori,
-                         COALESCE(SUM(CASE WHEN m.jenis = \'Masuk\' THEN m.jumlah END), 0) AS total_masuk,
-                         COALESCE(SUM(CASE WHEN m.jenis = \'Keluar\' THEN m.jumlah END), 0) AS total_keluar
-                  FROM barang b
-                  INNER JOIN kategori k ON k.id_kategori = b.id_kategori
-                  LEFT JOIN mutasi_stok m ON ' . implode(' AND ', $joinConditions)
-        . $whereSql
-        . ' GROUP BY b.id_barang, b.nama_barang, b.satuan, b.stok, b.stok_minimum, k.nama_kategori'
-        . ' ORDER BY k.nama_kategori, b.nama_barang';
-
-    $statement = $pdo->prepare($reportSql);
-    $statement->execute($params);
-    $laporan = $statement->fetchAll();
-
-    // Hitung stok awal dan total keseluruhan untuk baris ringkasan.
-    foreach ($laporan as $index => $baris) {
-        $masuk = (int)$baris['total_masuk'];
-        $keluar = (int)$baris['total_keluar'];
-        $stokAkhir = (int)$baris['stok'];
-        $laporan[$index]['stok_awal'] = $stokAkhir - $masuk + $keluar;
-
-        $total['stok_awal'] += $laporan[$index]['stok_awal'];
-        $total['masuk'] += $masuk;
-        $total['keluar'] += $keluar;
-        $total['stok_akhir'] += $stokAkhir;
-    }
+    $ringkasan = ambilLaporan($pdo, $filter);
+    $laporan = $ringkasan['baris'];
+    $total = $ringkasan['total'];
+    $hampirHabis = ambilBarangHampirHabis($pdo, $filter);
+    $riwayat = ambilRiwayatLaporan($pdo, $filter);
 } catch (PDOException $exception) {
     $error = 'Tidak dapat memuat laporan. Pastikan MySQL Laragon aktif dan database pblif1-ma05 tersedia.';
     error_log($exception->getMessage());
     $laporan = [];
+    $hampirHabis = ['baris' => [], 'jumlah' => 0, 'kekurangan' => 0];
+    $riwayat = ['baris' => [], 'total' => ['jumlah' => 0, 'masuk' => 0, 'keluar' => 0]];
 }
 
 // Helper untuk mengamankan teks sebelum ditampilkan ke HTML.
@@ -204,6 +154,7 @@ function h($value)
                 </span>
                 <button class="secondary-button" type="submit">Filter</button>
                 <a class="secondary-button" href="laporan.php">Hapus Filter</a>
+                <a class="mutation-save-button toolbar-spacer" href="laporan-export.php?<?= h($exportQuery) ?>">Cetak Laporan (Excel)</a>
             </form>
 
             <div class="table-wrap">
@@ -223,20 +174,6 @@ function h($value)
                     </thead>
                     <tbody>
                         <?php foreach ($laporan as $index => $baris): ?>
-                            <?php
-                            $stokAkhir = (int)$baris['stok'];
-                            $stokMinimum = (int)$baris['stok_minimum'];
-                            if ($stokAkhir <= 0) {
-                                $statusText = 'Habis';
-                                $statusClass = 'status-habis';
-                            } elseif ($stokAkhir <= $stokMinimum) {
-                                $statusText = 'Rendah';
-                                $statusClass = 'status-rendah';
-                            } else {
-                                $statusText = 'Aman';
-                                $statusClass = 'status-aman';
-                            }
-                            ?>
                             <tr>
                                 <td><?= $index + 1 ?></td>
                                 <td><?= h($baris['nama_barang']) ?></td>
@@ -245,8 +182,8 @@ function h($value)
                                 <td><?= (int)$baris['stok_awal'] ?></td>
                                 <td><?= (int)$baris['total_masuk'] ?></td>
                                 <td><?= (int)$baris['total_keluar'] ?></td>
-                                <td><?= $stokAkhir ?></td>
-                                <td><span class="status-badge <?= $statusClass ?>"><?= $statusText ?></span></td>
+                                <td><?= (int)$baris['stok'] ?></td>
+                                <td><span class="status-badge <?= h($baris['kelas_status']) ?>"><?= h($baris['status']) ?></span></td>
                             </tr>
                         <?php endforeach; ?>
                         <?php if ($error === '' && count($laporan) === 0): ?>
@@ -266,6 +203,120 @@ function h($value)
                                 <td><?= (int)$total['keluar'] ?></td>
                                 <td><?= (int)$total['stok_akhir'] ?></td>
                                 <td></td>
+                            </tr>
+                        </tfoot>
+                    <?php endif; ?>
+                </table>
+            </div>
+        </section>
+
+        <section class="history-panel" aria-labelledby="hampir-habis-title">
+            <div class="history-heading">
+                <h2 id="hampir-habis-title">Barang Hampir Habis</h2>
+            </div>
+            <p class="belanja-summary">
+                Barang dengan stok saat ini sama dengan atau di bawah stok minimum.
+                <?= $hampirHabis['jumlah'] ?> barang perlu dibeli.
+            </p>
+            <div class="table-wrap">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">No</th>
+                            <th scope="col">Nama Barang</th>
+                            <th scope="col">Kategori</th>
+                            <th scope="col">Satuan</th>
+                            <th scope="col">Stok</th>
+                            <th scope="col">Stok Min</th>
+                            <th scope="col">Kekurangan</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($hampirHabis['baris'] as $index => $baris): ?>
+                            <tr>
+                                <td><?= $index + 1 ?></td>
+                                <td><?= h($baris['nama_barang']) ?></td>
+                                <td><?= h($baris['nama_kategori']) ?></td>
+                                <td><?= h($baris['satuan']) ?></td>
+                                <td><?= (int)$baris['stok'] ?></td>
+                                <td><?= (int)$baris['stok_minimum'] ?></td>
+                                <td><?= (int)$baris['kekurangan'] ?></td>
+                                <td><span class="status-badge <?= h($baris['kelas_status']) ?>"><?= h($baris['status']) ?></span></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if ($error === '' && $hampirHabis['jumlah'] === 0): ?>
+                            <tr><td class="empty-history" colspan="8">
+                                <?= $searchQuery !== '' || $filterKategori > 0
+                                    ? 'Tidak ada barang hampir habis yang sesuai dengan pencarian atau filter.'
+                                    : 'Semua stok barang masih di atas batas minimum.' ?>
+                            </td></tr>
+                        <?php endif; ?>
+                    </tbody>
+                    <?php if ($error === '' && $hampirHabis['jumlah'] > 0): ?>
+                        <tfoot>
+                            <tr class="report-total">
+                                <td colspan="5">Jumlah barang: <?= (int)$hampirHabis['jumlah'] ?></td>
+                                <td colspan="2">Kekurangan</td>
+                                <td><?= (int)$hampirHabis['kekurangan'] ?></td>
+                            </tr>
+                        </tfoot>
+                    <?php endif; ?>
+                </table>
+            </div>
+        </section>
+
+        <section class="history-panel" aria-labelledby="riwayat-laporan-title">
+            <div class="history-heading">
+                <h2 id="riwayat-laporan-title">Riwayat Perubahan Stok</h2>
+            </div>
+            <p class="belanja-summary">
+                Mutasi Masuk/Keluar sesuai periode dan filter di atas. Total:
+                <?= (int)$riwayat['total']['jumlah'] ?> mutasi,
+                masuk <?= (int)$riwayat['total']['masuk'] ?>,
+                keluar <?= (int)$riwayat['total']['keluar'] ?>.
+            </p>
+            <div class="table-wrap">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">No</th>
+                            <th scope="col">Tanggal</th>
+                            <th scope="col">Nama Barang</th>
+                            <th scope="col">Kategori</th>
+                            <th scope="col">Jenis</th>
+                            <th scope="col">Jumlah</th>
+                            <th scope="col">Keterangan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($riwayat['baris'] as $index => $baris): ?>
+                            <tr>
+                                <td><?= $index + 1 ?></td>
+                                <td><?= h(date('d-m-Y', strtotime($baris['tanggal']))) ?></td>
+                                <td><?= h($baris['nama_barang']) ?></td>
+                                <td><?= h($baris['nama_kategori']) ?></td>
+                                <td><?= h($baris['jenis']) ?></td>
+                                <td><?= (int)$baris['jumlah'] ?></td>
+                                <td><?= h($baris['keterangan']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if ($error === '' && $riwayat['total']['jumlah'] === 0): ?>
+                            <tr><td class="empty-history" colspan="7">
+                                <?= $searchQuery !== '' || $filterKategori > 0 || $tanggalMulai !== '' || $tanggalSelesai !== ''
+                                    ? 'Tidak ada mutasi yang sesuai dengan pencarian atau filter.'
+                                    : 'Belum ada riwayat perubahan stok.' ?>
+                            </td></tr>
+                        <?php endif; ?>
+                    </tbody>
+                    <?php if ($error === '' && $riwayat['total']['jumlah'] > 0): ?>
+                        <tfoot>
+                            <tr class="report-total">
+                                <td colspan="5">Total mutasi: <?= (int)$riwayat['total']['jumlah'] ?></td>
+                                <td colspan="2">
+                                    Masuk <?= (int)$riwayat['total']['masuk'] ?> /
+                                    Keluar <?= (int)$riwayat['total']['keluar'] ?>
+                                </td>
                             </tr>
                         </tfoot>
                     <?php endif; ?>
