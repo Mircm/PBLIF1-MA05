@@ -1,38 +1,16 @@
 
-<?php
-session_start();
-
-if (empty($_SESSION['user_id'])) {
-    header('Location: login.php');
-    exit;
-}
-
-$namaPengguna = $_SESSION['current_user'];
-$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$activePage = 'dashboard';
-$headerSearchAction = 'barang.php';
-$headerSearchQuery = $searchQuery;
-
-$ringkasan = [
-    'jumlah_barang'     => 0,
-    'barang_stok_rendah'=> 0,
-    'mutasi_hari_ini'   => 0,
-];
-
-?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard  Stok & Belanja Rumah Tangga</title>
-    <link rel="stylesheet" href="Assets/css/styles.css?v=<?= filemtime(__DIR__ . '/Assets/css/styles.css') ?>">
+    <link rel="stylesheet" href="Assets/css/styles.css?v=">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
 </head>
 <body>
 
-    <?php require __DIR__ . '/includes/app-header.php'; ?>
-
+    
         <!-- Content -->
         <main class="content">
             <div class="page-header">
@@ -44,17 +22,17 @@ $ringkasan = [
             <section class="stats-grid">
                 <div class="stat-card blue">
                     <div class="stat-label">Jumlah Barang</div>
-                    <div class="stat-value"><?= (int)$ringkasan['jumlah_barang'] ?></div>
+                    <div class="stat-value"></div>
                 </div>
 
                 <div class="stat-card amber">
                     <div class="stat-label">Barang Stok Rendah</div>
-                    <div class="stat-value"><?= (int)$ringkasan['barang_stok_rendah'] ?></div>
+                    <div class="stat-value"></div>
                 </div>
 
                 <div class="stat-card emerald">
                     <div class="stat-label">Mutasi Hari Ini</div>
-                    <div class="stat-value"><?= (int)$ringkasan['mutasi_hari_ini'] ?></div>
+                    <div class="stat-value"></div>
                 </div>
             </section>
 

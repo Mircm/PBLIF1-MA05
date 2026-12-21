@@ -1,49 +1,3 @@
-<?php
-session_start();
-require __DIR__ . '/db.php';
-
-$message = $_SESSION['flash_message'] ?? '';
-$messageType = $_SESSION['flash_type'] ?? 'success';
-unset($_SESSION['flash_message'], $_SESSION['flash_type']);
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $loginName = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
-    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
-    $messageType = 'error';
-
-    if ($loginName === '' || $password === '') {
-        $message = 'Username/email dan password wajib diisi.';
-    } else {
-        try {
-            $pdo = getDatabaseConnection();
-            $statement = $pdo->prepare(
-                'SELECT id, nama_lengkap, username, email, password_hash
-                 FROM users
-                 WHERE username = :username OR email = :email
-                 LIMIT 1'
-            );
-            $statement->execute([
-                'username' => $loginName,
-                'email' => $loginName,
-            ]);
-            $matchedUser = $statement->fetch();
-
-            if ($matchedUser && password_verify($password, $matchedUser['password_hash'])) {
-                session_regenerate_id(true);
-                $_SESSION['user_id'] = (int)$matchedUser['id'];
-                $_SESSION['current_user'] = $matchedUser['nama_lengkap'];
-                header('Location: dashboard.php');
-                exit;
-            }
-
-            $message = 'Username/email atau password salah. Periksa kembali data akun Anda.';
-        } catch (PDOException $exception) {
-            error_log($exception->getMessage());
-            $message = 'Tidak dapat memeriksa akun. Pastikan MySQL Laragon aktif dan tabel users sudah tersedia.';
-        }
-    }
-}
-?>
 <!doctype html>
 <html lang="id">
 <head>
@@ -98,12 +52,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         required
                     >
 
-                    <?php if ($message !== ''): ?>
-                        <p class="form-message <?= htmlspecialchars($messageType, ENT_QUOTES, 'UTF-8') ?>" role="alert">
-                            <?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?>
-                        </p>
-                    <?php endif; ?>
-
+                                            <p class="form-message " role="alert">
+                                                    </p>
+                    
                     <button class="submit-button" type="submit">Masuk</button>
                 </form>
 
