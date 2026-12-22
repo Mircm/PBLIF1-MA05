@@ -1,3 +1,15 @@
+<?php
+session_start();
+if (!isset($_SESSION['user_id'])) {
+    header("Location: login.php");
+    exit();
+}
+$namaPengguna = $_SESSION['current_user'] ?? 'Pengguna';
+$activePage = 'barang';
+$headerSearchAction = 'barang.php';
+$headerSearchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+?>
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -142,6 +154,7 @@
 </head>
 <body>
     
+    <?php require __DIR__ . '/includes/app-header.php'; ?>
         <main class="content">
                             <div class="page-header">
                     <h1></h1>

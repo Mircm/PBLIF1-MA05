@@ -1,3 +1,29 @@
+<?php
+session_start();
+include 'koneksi.php';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $loginName = mysqli_real_escape_string($koneksi, trim($_POST['username'] ?? ''));
+    $password = $_POST['password'] ?? '';
+
+    if ($loginName === '' || $password === '') {
+        $message = 'Username/email dan password wajib diisi.';
+    } else {
+        $query = mysqli_query($koneksi, "SELECT * FROM users
+            WHERE username = '$loginName' OR email = '$loginName' LIMIT 1");
+        $user = mysqli_fetch_assoc($query);
+        if ($user && password_verify($password, $user['password_hash'])) {
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['current_user'] = $user['nama_lengkap'];
+            header("Location: dashboard.php");
+            exit();
+        } else {
+            $message = 'Username/email atau password salah.';
+        }
+    }
+}
+?>
+
 <!doctype html>
 <html lang="id">
 <head>

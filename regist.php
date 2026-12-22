@@ -1,3 +1,46 @@
+<?php
+include 'koneksi.php';
+
+$message = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $name = trim($_POST['nama_lengkap'] ?? '');
+    $username = trim($_POST['username'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $confirmPassword = $_POST['konfirmasi_password'] ?? '';
+
+    if ($name === '' || $username === '' || $email === '' || $password === '' || $confirmPassword === '') {
+        $message = 'Semua kolom wajib diisi.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $message = 'Format email tidak valid. Contoh: nama@email.com.';
+    } elseif (strlen($password) < 6) {
+        $message = 'Password harus terdiri dari minimal 6 karakter.';
+    } elseif ($password !== $confirmPassword) {
+        $message = 'Konfirmasi password tidak sama dengan password.';
+    } else {
+        $nameDb = mysqli_real_escape_string($koneksi, $name);
+        $usernameDb = mysqli_real_escape_string($koneksi, $username);
+        $emailDb = mysqli_real_escape_string($koneksi, $email);
+
+        $cek = mysqli_query($koneksi, "SELECT * FROM users WHERE username = '$usernameDb' OR email = '$emailDb'");
+        if (mysqli_num_rows($cek) > 0) {
+            $message = 'Username atau email sudah terdaftar.';
+        } else {
+            $hashed_password = password_hash($password, PASSWORD_DEFAULT);
+            $simpan = mysqli_query($koneksi, "INSERT INTO users (nama_lengkap, username, email, password_hash)
+                VALUES ('$nameDb', '$usernameDb', '$emailDb', '$hashed_password')");
+            if ($simpan) {
+                echo "<script>alert('Registrasi berhasil!'); window.location='login.php';</script>";
+                exit;
+            } else {
+                $message = 'Registrasi gagal: ' . mysqli_error($koneksi);
+            }
+        }
+    }
+}
+?>
+
 <!doctype html>
 <html lang="id">
 <head>
@@ -95,8 +138,9 @@
                         required
                     >
 
-                                            <p class="form-message " role="alert">
-                                                    </p>
+                    <?php if ($message !== ''): ?>
+                    <p class="form-message error" role="alert"><?= htmlspecialchars($message) ?></p>
+                    <?php endif; ?>
                     
                     <button class="submit-button" type="submit">Daftar</button>
                 </form>
