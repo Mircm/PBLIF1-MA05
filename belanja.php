@@ -67,6 +67,21 @@ $jumlahPerlu = count($daftarBelanja);
 
 $kategoriOptions = mysqli_query($koneksi, "SELECT * FROM kategori ORDER BY nama_kategori");
 $lokasiOptions = mysqli_query($koneksi, "SELECT DISTINCT lokasi FROM barang WHERE lokasi <> '' ORDER BY lokasi");
+
+$exportParams = [];
+if ($headerSearchQuery !== '') {
+    $exportParams['q'] = $headerSearchQuery;
+}
+if ($filterNama !== '') {
+    $exportParams['nama'] = $filterNama;
+}
+if ($filterKategori > 0) {
+    $exportParams['kategori'] = $filterKategori;
+}
+if ($filterLokasi !== '') {
+    $exportParams['lokasi'] = $filterLokasi;
+}
+$exportUrl = 'export_pdf_belanja.php' . (count($exportParams) > 0 ? '?' . http_build_query($exportParams) : '');
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -98,7 +113,7 @@ $lokasiOptions = mysqli_query($koneksi, "SELECT DISTINCT lokasi FROM barang WHER
         <section class="history-panel" aria-labelledby="belanja-title">
             <div class="history-heading">
                 <h2 id="belanja-title">Barang yang Perlu Dibeli</h2>
-                <button type="button" class="mutation-save-button" onclick="window.print()">Cetak Daftar Belanja</button>
+                <a class="mutation-save-button" href="<?= h($exportUrl); ?>">Cetak Daftar Belanja (PDF)</a>
             </div>
             <p class="belanja-summary">
                 Total <strong><?= $jumlahPerlu; ?></strong> barang perlu dibeli,
@@ -181,13 +196,5 @@ $lokasiOptions = mysqli_query($koneksi, "SELECT DISTINCT lokasi FROM barang WHER
         </section>
     </main>
     </div>
-    <style>
-        @media print {
-            .sidebar, .topbar, .filter-toolbar, .mutation-save-button, .no-print { display: none !important; }
-            .main-wrapper, .content { margin: 0; padding: 0; width: 100%; }
-            .history-panel { border: 0; padding: 0; }
-            .history-table th, .history-table td { border: 1px solid #333; padding: 6px; }
-        }
-    </style>
 </body>
 </html>

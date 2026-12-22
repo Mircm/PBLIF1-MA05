@@ -6,7 +6,7 @@ $searchParams = is_array($headerSearchParams ?? null) ? $headerSearchParams : []
 $displayName = is_string($namaPengguna ?? null) ? $namaPengguna : 'Pengguna';
 $navigationItems = [
     ['key' => 'dashboard', 'href' => 'dashboard.php', 'icon' => 'dashboard.svg', 'label' => 'Dashboard'],
-    ['key' => 'kategori', 'href' => 'kategori.PHP', 'icon' => 'kategori.svg', 'label' => 'Kategori'],
+    ['key' => 'kategori', 'href' => 'kategori.php', 'icon' => 'kategori.svg', 'label' => 'Kategori'],
     ['key' => 'barang', 'href' => 'barang.php', 'icon' => 'barang.svg', 'label' => 'Barang'],
     ['key' => 'mutasi', 'href' => 'mutasi.php', 'icon' => 'mutasi-stok.svg', 'label' => 'Mutasi Stok'],
     ['key' => 'belanja', 'href' => 'belanja.php', 'icon' => 'daftar-belanja.svg', 'label' => 'Daftar Belanja'],

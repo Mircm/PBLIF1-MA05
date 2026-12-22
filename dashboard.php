@@ -37,7 +37,7 @@ $ringkasan['mutasi_hari_ini'] = (int)$dataMutasi['mutasi_hari_ini'];
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard  Stok & Belanja Rumah Tangga</title>
+    <title>Dashboard | Stok &amp; Belanja Rumah Tangga</title>
     <link rel="stylesheet" href="Assets/css/styles.css?v=">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
 </head>
@@ -47,7 +47,7 @@ $ringkasan['mutasi_hari_ini'] = (int)$dataMutasi['mutasi_hari_ini'];
         <main class="content">
             <div class="page-header">
                 <h1>Dashboard</h1>
-                <div class="breadcrumb">Beranda & <span>Dashboard</span></div>
+                <div class="breadcrumb">Beranda &gt; <span>Dashboard</span></div>
             </div>
 
             <!-- 3 Stat Cards -->
@@ -74,7 +74,7 @@ $ringkasan['mutasi_hari_ini'] = (int)$dataMutasi['mutasi_hari_ini'];
 
             <!-- Action Buttons -->
             <section class="action-bar">
-                <a href="barang.php" class="btn btn-primary">+ Tambah Barang</a>
+                <a href="barang.php?action=create" class="btn btn-primary">+ Tambah Barang</a>
                 <a href="mutasi.php" class="btn btn-primary">+ Catat Mutasi</a>
                 <a href="belanja.php" class="btn btn-outline">Daftar Belanja</a>
                 <a href="laporan.php" class="btn btn-outline">Laporan</a>

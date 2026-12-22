@@ -78,8 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         required
                     >
 
-                                            <p class="form-message " role="alert">
-                                                    </p>
+                    <?php if (!empty($message)): ?>
+                        <p class="form-message error" role="alert"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?></p>
+                    <?php endif; ?>
                     
                     <button class="submit-button" type="submit">Masuk</button>
                 </form>

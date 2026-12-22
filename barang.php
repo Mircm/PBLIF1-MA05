@@ -31,6 +31,7 @@ $headerSearchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $pesan = '';
 $tipePesan = 'success';
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
+$formTerbuka = $editId > 0 || (($_GET['action'] ?? '') === 'create');
 $form = [
     'id_kategori' => '',
     'nama_barang' => '',
@@ -45,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $id = (int)($_POST['id_barang'] ?? 0);
 
     if ($action === 'delete') {
+        $formTerbuka = false;
         $cek = mysqli_query($koneksi, "SELECT * FROM mutasi_stok WHERE id_barang = $id");
         if (mysqli_num_rows($cek) > 0) {
             $pesan = 'Barang memiliki riwayat mutasi dan tidak dapat dihapus.';
@@ -55,6 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tipePesan = 'success';
         }
     } elseif ($action === 'create' || $action === 'update') {
+        $formTerbuka = true;
         $editId = $action === 'update' ? $id : 0;
         $form['id_kategori'] = (string)($_POST['id_kategori'] ?? '');
         $form['nama_barang'] = trim((string)($_POST['nama_barang'] ?? ''));
@@ -88,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pesan = 'Data barang berhasil ditambahkan.';
                 $tipePesan = 'success';
                 $editId = 0;
+                $formTerbuka = false;
                 $form = ['id_kategori' => '', 'nama_barang' => '', 'satuan' => '', 'stok' => '0', 'stok_minimum' => '', 'lokasi' => ''];
             } else {
                 if ($id < 1) {
@@ -104,6 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pesan = 'Data barang berhasil diperbarui.';
                     $tipePesan = 'success';
                     $editId = 0;
+                    $formTerbuka = false;
                     $form = ['id_kategori' => '', 'nama_barang' => '', 'satuan' => '', 'stok' => '0', 'stok_minimum' => '', 'lokasi' => ''];
                 }
             }
@@ -123,8 +128,10 @@ if ($editId > 0) {
             'stok_minimum' => (string)$dataEdit['stok_minimum'],
             'lokasi' => $dataEdit['lokasi'],
         ];
+        $formTerbuka = true;
     } else {
         $editId = 0;
+        $formTerbuka = false;
         if ($pesan === '') {
             $pesan = 'Data barang yang dipilih tidak ditemukan.';
             $tipePesan = 'error';
@@ -221,6 +228,7 @@ function barangPageUrl(int $pageNumber, array $params): string
     <link rel="stylesheet" href="Assets/css/styles.css">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
     <style>
+        [hidden] { display: none !important; }
         .filter-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
         .filter-toolbar input[type="text"], .filter-toolbar select { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; background: #fff; }
         .filter-toolbar input[type="text"] { flex: 1 1 200px; }
@@ -251,8 +259,8 @@ function barangPageUrl(int $pageNumber, array $params): string
     <?php require __DIR__ . '/includes/app-header.php'; ?>
     <main class="content">
         <div class="page-header">
-            <h1><?= $editId > 0 ? 'Ubah Barang' : 'Tambah Barang'; ?></h1>
-            <div class="breadcrumb">Beranda &gt; Data Barang &gt; <span><?= $editId > 0 ? 'Ubah Barang' : 'Tambah Barang'; ?></span></div>
+            <h1>Data Barang</h1>
+            <div class="breadcrumb">Beranda &gt; <span>Data Barang</span></div>
         </div>
 
         <?php if ($pesan !== ''): ?>
@@ -262,65 +270,57 @@ function barangPageUrl(int $pageNumber, array $params): string
             <p class="form-message success" role="status">Tambahkan <a href="kategori.php">kategori</a> terlebih dahulu sebelum membuat barang.</p>
         <?php endif; ?>
 
-        <div class="form-layout-grid">
-            <div class="form-card">
-                <form method="post" action="barang.php">
-                    <input type="hidden" name="action" value="<?= $editId > 0 ? 'update' : 'create'; ?>">
-                    <input type="hidden" name="id_barang" value="<?= $editId > 0 ? $editId : ''; ?>">
-
-                    <div class="form-card-grid">
-                        <label class="content-field full-width">Kategori *
-                            <select name="id_kategori" required>
-                                <option value="">Pilih kategori</option>
-                                <?php while ($kat = mysqli_fetch_assoc($kategoriOptions)): ?>
-                                    <option value="<?= (int)$kat['id_kategori']; ?>" <?= $form['id_kategori'] === (string)$kat['id_kategori'] ? 'selected' : ''; ?>>
-                                        <?= h($kat['nama_kategori']); ?>
-                                    </option>
-                                <?php endwhile; ?>
-                            </select>
-                        </label>
-
-                        <label class="content-field full-width">Nama Barang *
-                            <input type="text" name="nama_barang" maxlength="100" value="<?= h($form['nama_barang']); ?>" placeholder="Contoh: Beras" required>
-                            <span class="field-hint">Nama barang wajib diisi</span>
-                        </label>
-
-                        <label class="content-field">Satuan *
-                            <input type="text" name="satuan" maxlength="20" value="<?= h($form['satuan']); ?>" placeholder="kg / liter / pcs / botol" required>
-                        </label>
-
-                        <label class="content-field">Stok Saat Ini *
-                            <input type="number" id="barang-stok" value="<?= h($form['stok']); ?>" readonly aria-describedby="stok-hint">
-                            <span class="field-hint" id="stok-hint">Stok hanya berubah lewat halaman Mutasi Stok.</span>
-                        </label>
-
-                        <label class="content-field">Stok Minimum *
-                            <input type="number" name="stok_minimum" min="0" value="<?= h($form['stok_minimum']); ?>" required>
-                            <span class="field-hint">Stok minimum harus berupa angka &ge; 0</span>
-                        </label>
-
-                        <label class="content-field">Lokasi Penyimpanan *
-                            <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']); ?>" placeholder="Contoh: Dapur - Rak 1" required>
-                        </label>
-                    </div>
-
-                    <div class="form-actions-bar">
-                        <button class="mutation-save-button" type="submit"><?= $editId > 0 ? 'Simpan Perubahan' : 'Simpan'; ?></button>
-                        <a class="secondary-button" href="barang.php" style="text-decoration:none; display:inline-flex; align-items:center; justify-content:center;">Batal</a>
-                    </div>
-                </form>
+        <dialog class="mutation-dialog" id="barang-dialog" aria-labelledby="barang-dialog-title">
+            <div class="dialog-heading">
+                <h2 id="barang-dialog-title"><?= $editId > 0 ? 'Ubah Barang' : 'Tambah Barang'; ?></h2>
+                <button class="dialog-close" type="button" data-close-barang-dialog aria-label="Tutup popup">&times;</button>
             </div>
+            <form method="post" action="barang.php" id="barang-form">
+                <input type="hidden" name="action" value="<?= $editId > 0 ? 'update' : 'create'; ?>">
+                <input type="hidden" name="id_barang" value="<?= $editId > 0 ? $editId : ''; ?>">
 
-            <div class="info-card">
-                <h3>Ketentuan Pengisian</h3>
-                <ul>
-                    <li>Tanda * wajib diisi.</li>
-                    <li>Stok minimum menjadi acuan status barang aman atau rendah.</li>
-                    <li>Perubahan stok barang dilakukan melalui menu Mutasi Stok.</li>
-                    <li>Barang yang sudah memiliki riwayat mutasi tidak dapat dihapus.</li>
-                </ul>
-            </div>
-        </div>
+                <div class="form-card-grid">
+                    <label class="content-field full-width">Kategori *
+                        <select name="id_kategori" required>
+                            <option value="">Pilih kategori</option>
+                            <?php while ($kat = mysqli_fetch_assoc($kategoriOptions)): ?>
+                                <option value="<?= (int)$kat['id_kategori']; ?>" <?= $form['id_kategori'] === (string)$kat['id_kategori'] ? 'selected' : ''; ?>>
+                                    <?= h($kat['nama_kategori']); ?>
+                                </option>
+                            <?php endwhile; ?>
+                        </select>
+                    </label>
+
+                    <label class="content-field full-width">Nama Barang *
+                        <input type="text" name="nama_barang" maxlength="100" value="<?= h($form['nama_barang']); ?>" placeholder="Contoh: Beras" required>
+                        <span class="field-hint">Nama barang wajib diisi</span>
+                    </label>
+
+                    <label class="content-field">Satuan *
+                        <input type="text" name="satuan" maxlength="20" value="<?= h($form['satuan']); ?>" placeholder="kg / liter / pcs / botol" required>
+                    </label>
+
+                    <label class="content-field">Stok Saat Ini *
+                        <input type="number" id="barang-stok" value="<?= h($form['stok']); ?>" readonly aria-describedby="stok-hint">
+                        <span class="field-hint" id="stok-hint">Stok hanya berubah lewat halaman Mutasi Stok.</span>
+                    </label>
+
+                    <label class="content-field">Stok Minimum *
+                        <input type="number" name="stok_minimum" min="0" value="<?= h($form['stok_minimum']); ?>" required>
+                        <span class="field-hint">Stok minimum harus berupa angka &ge; 0</span>
+                    </label>
+
+                    <label class="content-field">Lokasi Penyimpanan *
+                        <input type="text" name="lokasi" maxlength="100" value="<?= h($form['lokasi']); ?>" placeholder="Contoh: Dapur - Rak 1" required>
+                    </label>
+                </div>
+
+                <div class="form-actions-bar">
+                    <button class="mutation-save-button" type="submit"><?= $editId > 0 ? 'Simpan Perubahan' : 'Simpan'; ?></button>
+                    <button class="secondary-button" type="button" data-close-barang-dialog>Batal</button>
+                </div>
+            </form>
+        </dialog>
 
         <section class="history-panel" aria-labelledby="history-title">
             <div class="history-heading">
@@ -353,7 +353,7 @@ function barangPageUrl(int $pageNumber, array $params): string
                 </select>
                 <button class="secondary-button" type="submit">Filter</button>
                 <a class="secondary-button" href="barang.php">Hapus Filter</a>
-                <a class="mutation-save-button toolbar-spacer" href="barang.php?action=create" style="text-decoration:none; display:inline-flex; align-items:center;">+ Tambah Barang</a>
+                <button class="mutation-save-button toolbar-spacer" type="button" id="open-barang-dialog">+ Tambah Barang</button>
             </form>
 
             <div class="table-wrap">
@@ -389,7 +389,15 @@ function barangPageUrl(int $pageNumber, array $params): string
                                 </td>
                                 <td>
                                     <div class="history-actions">
-                                        <a class="table-button" href="barang.php?edit=<?= (int)$baris['id_barang']; ?>" style="text-decoration:none; display:inline-flex; align-items:center;">Edit</a>
+                                        <button class="table-button" type="button"
+                                            data-edit-barang
+                                            data-id="<?= (int)$baris['id_barang']; ?>"
+                                            data-id-kategori="<?= (int)$baris['id_kategori']; ?>"
+                                            data-nama-barang="<?= h($baris['nama_barang']); ?>"
+                                            data-satuan="<?= h($baris['satuan']); ?>"
+                                            data-stok="<?= (int)$baris['stok']; ?>"
+                                            data-stok-minimum="<?= (int)$baris['stok_minimum']; ?>"
+                                            data-lokasi="<?= h($baris['lokasi']); ?>">Edit</button>
                                         <button class="table-button" type="button"
                                             data-delete-barang
                                             data-id="<?= (int)$baris['id_barang']; ?>"
@@ -440,6 +448,57 @@ function barangPageUrl(int $pageNumber, array $params): string
     </main>
     </div>
     <script>
+        const barangDialog = document.getElementById('barang-dialog');
+        const barangForm = document.getElementById('barang-form');
+
+        function openBarangDialog(mode, data) {
+            const fields = barangForm.elements;
+            barangForm.reset();
+            fields.namedItem('action').value = mode;
+            fields.namedItem('id_barang').value = data ? data.id : '';
+            fields.namedItem('id_kategori').value = data ? data.idKategori : '';
+            fields.namedItem('nama_barang').value = data ? data.namaBarang : '';
+            fields.namedItem('satuan').value = data ? data.satuan : '';
+            document.getElementById('barang-stok').value = data ? data.stok : '0';
+            fields.namedItem('stok_minimum').value = data ? data.stokMinimum : '';
+            fields.namedItem('lokasi').value = data ? data.lokasi : '';
+            document.getElementById('barang-dialog-title').textContent =
+                mode === 'update' ? 'Ubah Barang' : 'Tambah Barang';
+            barangForm.querySelector('[type="submit"]').textContent =
+                mode === 'update' ? 'Simpan Perubahan' : 'Simpan';
+            barangDialog.showModal();
+        }
+
+        document.getElementById('open-barang-dialog').addEventListener('click', function () {
+            openBarangDialog('create', null);
+        });
+
+        document.querySelectorAll('[data-edit-barang]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                openBarangDialog('update', {
+                    id: button.dataset.id,
+                    idKategori: button.dataset.idKategori,
+                    namaBarang: button.dataset.namaBarang,
+                    satuan: button.dataset.satuan,
+                    stok: button.dataset.stok,
+                    stokMinimum: button.dataset.stokMinimum,
+                    lokasi: button.dataset.lokasi
+                });
+            });
+        });
+
+        document.querySelectorAll('[data-close-barang-dialog]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                barangDialog.close();
+            });
+        });
+
+        barangDialog.addEventListener('click', function (event) {
+            if (event.target === barangDialog) {
+                barangDialog.close();
+            }
+        });
+
         const deleteDialog = document.getElementById('delete-dialog');
 
         if (deleteDialog) {
@@ -464,6 +523,10 @@ function barangPageUrl(int $pageNumber, array $params): string
                 }
             });
         }
+
+        <?php if ($formTerbuka): ?>
+            barangDialog.showModal();
+        <?php endif; ?>
     </script>
 </body>
 </html>

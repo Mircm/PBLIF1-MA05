@@ -21,6 +21,7 @@ $pesan = '';
 $tipePesan = 'success';
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
 $formNama = '';
+$formTerbuka = $editId > 0 || (($_GET['action'] ?? '') === 'create');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
@@ -28,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nama = trim((string)($_POST['nama_kategori'] ?? ''));
 
     if ($action === 'delete') {
+        $formTerbuka = false;
         $cek = mysqli_query($koneksi, "SELECT * FROM barang WHERE id_kategori = $id");
         if (mysqli_num_rows($cek) > 0) {
             $pesan = 'Kategori masih digunakan oleh barang dan tidak dapat dihapus.';
@@ -38,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tipePesan = 'success';
         }
     } elseif ($action === 'create' || $action === 'update') {
+        $formTerbuka = true;
         $formNama = $nama;
         $namaDb = mysqli_real_escape_string($koneksi, $nama);
         if ($nama === '') {
@@ -63,12 +66,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pesan = 'Kategori berhasil ditambahkan.';
                 $tipePesan = 'success';
                 $formNama = '';
+                $formTerbuka = false;
             } else {
                 mysqli_query($koneksi, "UPDATE kategori SET nama_kategori = '$namaDb' WHERE id_kategori = $id");
                 $pesan = 'Kategori berhasil diperbarui.';
                 $tipePesan = 'success';
                 $formNama = '';
                 $editId = 0;
+                $formTerbuka = false;
             }
         }
     }
@@ -79,8 +84,10 @@ if ($editId > 0) {
     $dataEdit = mysqli_fetch_assoc($queryEdit);
     if ($dataEdit) {
         $formNama = $dataEdit['nama_kategori'];
+        $formTerbuka = true;
     } else {
         $editId = 0;
+        $formTerbuka = false;
     }
 }
 
@@ -107,6 +114,7 @@ $totalKategori = count($daftarKategori);
     <link rel="stylesheet" href="Assets/css/styles.css">
     <link rel="icon" type="image/svg+xml" href="Assets/icons/stok-belanja.svg">
     <style>
+        [hidden] { display: none !important; }
         .kategori-toolbar { display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end; margin-bottom: 14px; }
         .filter-group { display: flex; flex-direction: column; gap: 5px; }
         .filter-group label { font-size: 0.85rem; font-weight: 600; color: #1e293b; }
@@ -136,35 +144,27 @@ $totalKategori = count($daftarKategori);
             <p class="form-message <?= h($tipePesan); ?>" role="status"><?= h($pesan); ?></p>
         <?php endif; ?>
 
-        <div class="form-layout-grid">
-            <div class="form-card">
-                <form method="post" action="kategori.php">
-                    <input type="hidden" name="action" value="<?= $editId > 0 ? 'update' : 'create'; ?>">
-                    <input type="hidden" name="id_kategori" value="<?= $editId > 0 ? $editId : ''; ?>">
-
-                    <label class="content-field">Nama Kategori *
-                        <input type="text" name="nama_kategori" maxlength="50"
-                            value="<?= h($formNama); ?>" placeholder="Contoh: Bahan Pokok" required>
-                        <small class="field-hint">Maksimal 50 karakter</small>
-                    </label>
-
-                    <div class="form-actions-bar">
-                        <button class="mutation-save-button" type="submit"><?= $editId > 0 ? 'Simpan Perubahan' : 'Simpan'; ?></button>
-                        <a class="secondary-button" href="kategori.php" style="text-decoration:none; display:inline-flex; align-items:center; justify-content:center;">Batal</a>
-                    </div>
-                </form>
+        <dialog class="mutation-dialog" id="kategori-dialog" aria-labelledby="kategori-dialog-title">
+            <div class="dialog-heading">
+                <h2 id="kategori-dialog-title"><?= $editId > 0 ? 'Ubah Kategori' : 'Tambah Kategori'; ?></h2>
+                <button class="dialog-close" type="button" data-close-kategori-dialog aria-label="Tutup popup">&times;</button>
             </div>
+            <form method="post" action="kategori.php" id="kategori-form">
+                <input type="hidden" name="action" value="<?= $editId > 0 ? 'update' : 'create'; ?>">
+                <input type="hidden" name="id_kategori" value="<?= $editId > 0 ? $editId : ''; ?>">
 
-            <div class="info-card">
-                <h3>Ketentuan Pengisian</h3>
-                <ul>
-                    <li>Tanda * wajib diisi.</li>
-                    <li>Kategori yang masih dipakai barang tidak dapat dihapus.</li>
-                    <li>Nama kategori bersifat unik dan tidak boleh sama persis.</li>
-                    <li>Klik Edit pada tabel untuk mengubah nama kategori.</li>
-                </ul>
-            </div>
-        </div>
+                <label class="content-field">Nama Kategori *
+                    <input type="text" name="nama_kategori" maxlength="50"
+                        value="<?= h($formNama); ?>" placeholder="Contoh: Bahan Pokok" required>
+                    <small class="field-hint">Maksimal 50 karakter, nama tidak boleh sama.</small>
+                </label>
+
+                <div class="form-actions-bar">
+                    <button class="mutation-save-button" type="submit"><?= $editId > 0 ? 'Simpan Perubahan' : 'Simpan'; ?></button>
+                    <button class="secondary-button" type="button" data-close-kategori-dialog>Batal</button>
+                </div>
+            </form>
+        </dialog>
 
         <section class="history-panel" aria-labelledby="kategori-list-title">
             <div class="history-heading">
@@ -177,7 +177,7 @@ $totalKategori = count($daftarKategori);
                 </div>
                 <div class="filter-actions">
                     <button class="secondary-button" type="submit">Cari</button>
-                    <a class="mutation-save-button btn-tambah" href="kategori.php?action=create" style="text-decoration:none; display:inline-flex; align-items:center;">+ Tambah</a>
+                    <button class="mutation-save-button btn-tambah" type="button" id="open-category-dialog">+ Tambah</button>
                 </div>
             </form>
 
@@ -199,7 +199,10 @@ $totalKategori = count($daftarKategori);
                                 <td style="text-align:center;"><?= (int)$kategori['jumlah_barang']; ?></td>
                                 <td>
                                     <div class="history-actions">
-                                        <a class="table-button" href="kategori.php?edit=<?= (int)$kategori['id_kategori']; ?>" style="text-decoration:none; display:inline-flex; align-items:center;">Edit</a>
+                                        <button class="table-button" type="button"
+                                            data-edit-category
+                                            data-id="<?= (int)$kategori['id_kategori']; ?>"
+                                            data-nama="<?= h($kategori['nama_kategori']); ?>">Edit</button>
                                         <button class="table-button" type="button"
                                             data-delete-kategori
                                             data-id="<?= (int)$kategori['id_kategori']; ?>"
@@ -242,6 +245,47 @@ $totalKategori = count($daftarKategori);
     </div>
 
     <script>
+        const kategoriDialog = document.getElementById('kategori-dialog');
+        const kategoriForm = document.getElementById('kategori-form');
+
+        function openKategoriDialog(mode, data) {
+            const fields = kategoriForm.elements;
+            kategoriForm.reset();
+            fields.namedItem('action').value = mode;
+            fields.namedItem('id_kategori').value = data ? data.id : '';
+            fields.namedItem('nama_kategori').value = data ? data.nama : '';
+            document.getElementById('kategori-dialog-title').textContent =
+                mode === 'update' ? 'Ubah Kategori' : 'Tambah Kategori';
+            kategoriForm.querySelector('[type="submit"]').textContent =
+                mode === 'update' ? 'Simpan Perubahan' : 'Simpan';
+            kategoriDialog.showModal();
+        }
+
+        document.getElementById('open-category-dialog').addEventListener('click', function () {
+            openKategoriDialog('create', null);
+        });
+
+        document.querySelectorAll('[data-edit-category]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                openKategoriDialog('update', {
+                    id: button.dataset.id,
+                    nama: button.dataset.nama
+                });
+            });
+        });
+
+        document.querySelectorAll('[data-close-kategori-dialog]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                kategoriDialog.close();
+            });
+        });
+
+        kategoriDialog.addEventListener('click', function (event) {
+            if (event.target === kategoriDialog) {
+                kategoriDialog.close();
+            }
+        });
+
         const deleteKatDialog = document.getElementById('delete-kategori-dialog');
 
         if (deleteKatDialog) {
@@ -266,6 +310,10 @@ $totalKategori = count($daftarKategori);
                 }
             });
         }
+
+        <?php if ($formTerbuka): ?>
+            kategoriDialog.showModal();
+        <?php endif; ?>
     </script>
 </body>
 </html>
